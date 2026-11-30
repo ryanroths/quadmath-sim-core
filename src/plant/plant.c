@@ -116,6 +116,7 @@ static int sinceAir;                        // ticks the footprint has stood on 
 // first rim or pack corner to start its pulse in this landing took.
 static bool landingSet;
 static double landingOut;
+static int landingFirst;             // the footprint point whose pulse started the landing
 static bool posePending;
 static double poseNext[10];
 
@@ -285,10 +286,13 @@ static double pulseTarget(int k, double dt)
     return -pulseIn[k] + (pulseIn[k] + pulseOut[k]) * 0.5 * (1 - cos(0.5 * TWO_PI * tau));
 }
 
-// The speed out for a rim or pack corner starting its pulse this tick
-// (PB_CONTACT_SHARE): the first one in the landing keeps its own and sets
-// the landing's; a later one blends from its own to the landing's.
-static double landingShare(double out)
+// The speed out for footprint point k (a rim or pack corner) starting its
+// pulse this tick (PB_CONTACT_SHARE): the first one in the landing keeps its
+// own and sets the landing's; a later one blends from its own to the
+// landing's, and joins the landing's pulse that far into it, so the landing
+// ends together (a later pulse run on alone after the first one's ended
+// pushed the far side up by itself and spun the quad over).
+static double landingShare(int k, double out)
 {
     const double share = blk[PB_CONTACT_SHARE];
     if (!(share > 0)) {
@@ -297,7 +301,11 @@ static double landingShare(double out)
     if (!landingSet) {
         landingSet = true;
         landingOut = out;
+        landingFirst = k;
         return out;
+    }
+    if (pulseTick[landingFirst] > 0) {
+        pulseTick[k] = (int)lround(share * pulseTick[landingFirst]);
     }
     return out + share * (landingOut - out);
 }
@@ -1690,7 +1698,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     if (pulseTick[k] < 0 && !rimStood[k] && landing && down >= PULSE_MIN && !crashed) {
                         pulseTick[k] = 0;       // a touch: the pulse starts
                         pulseIn[k] = down;
-                        pulseOut[k] = landingShare(out);
+                        pulseOut[k] = landingShare(k, out);
                     }
                     if (pulseTick[k] >= 0) {
                         const double tgt = pulseTarget(k, dt);
@@ -1728,7 +1736,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     && !crashed) {
                     pulseTick[k] = 0;           // meets it within the tick: the landing's pulse starts
                     pulseIn[k] = down;
-                    pulseOut[k] = landingShare(out);
+                    pulseOut[k] = landingShare(k, out);
                 }
                 if (rim && pulses && pulseTick[k] >= 0) {
                     tgt = pulseTarget(k, dt);

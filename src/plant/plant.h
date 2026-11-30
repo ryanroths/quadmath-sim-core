@@ -143,8 +143,9 @@ enum {
     // lost per impact as well as the proportional one. A footprint point
     // meeting the floor or a box top at v (below the crash speed) comes back
     // at e(v) v, e(v)^2 = PB_CONTACT_REST^2 - (PB_CONTACT_LOSS / v)^2, none
-    // below PB_CONTACT_LOSS / PB_CONTACT_REST: no step at 1.29 m/s. v is
-    // taken at most PB_CONTACT_CAP (the fastest filmed drop; 0: no cap).
+    // below PB_CONTACT_LOSS / PB_CONTACT_REST: no step at 1.29 m/s. Above
+    // PB_CONTACT_CAP (the fastest filmed drop; 0: no cap) the speed out is
+    // held at the cap's, e(cap) cap.
     // A loss speed of 0: PB_CONTACT_REST at every speed above 1.29 m/s and
     // nothing below, as v0.9.0
     PB_CONTACT_LOSS = 62,       // m/s, >= 0

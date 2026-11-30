@@ -386,18 +386,27 @@ static double vdot(const double a[3], const double b[3])
 
 // The restitution law (v0.10.0, PB_CONTACT_LOSS, PB_WALL_LOSS): a fixed
 // energy lost per impact as well as the proportional one, e(v)^2 = e^2 -
-// (loss / v)^2 at the speed in v (m/s, taken at most cap when cap > 0), none
-// at or below loss / e. A loss of 0: e at every speed, as v0.9.0.
-static double lawRest(double e, double loss, double cap, double speedMs)
+// (loss / v)^2 at the speed in v (m/s), none at or below loss / e. A loss of
+// 0: e at every speed, as v0.9.0. Above cap (m/s, when above 0) the speed
+// out is held at the cap's, e(cap) cap: the law is not taken past the
+// fastest filmed drop (owner, 2026-11-30).
+static double lawE(double e, double loss, double v)
 {
     if (!(loss > 0)) {
         return e;
     }
-    const double v = cap > 0 ? fmin(speedMs, cap) : speedMs;
     if (!(v * e > loss)) {
         return 0;
     }
     return sqrt(e * e - (loss / v) * (loss / v));
+}
+
+static double lawRest(double e, double loss, double cap, double speedMs)
+{
+    if (cap > 0 && speedMs > cap) {
+        return lawE(e, loss, cap) * cap / speedMs;
+    }
+    return lawE(e, loss, speedMs);
 }
 
 // The speed into the floor or a box top (world units) at or below which the
