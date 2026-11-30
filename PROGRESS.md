@@ -8800,7 +8800,7 @@ Swept on v0.9.0's wasm (0.30-0.60, tilt 60-90 deg, in-plane 0-45 deg, speed +-10
 ### Left
 
 - **The Fractal75's pack edge:** a tilted landing on it spins the quad onto its back. At 1 kHz, motors off, that's 12-30 deg at 0.45 m and 17-44 deg at 1 m (not monotonic); on the 2 kHz build it's from 6 deg. Armed it never does. The pack's own restitution is unmeasured.
-- **A cliff in the tilted bounce:** 10-11 deg at 0.45 m (7-8 deg at 2 kHz), 14-15 deg at 1 m. The far rims land outside the 6.5 ms window, and the bounce falls from about 89 to 14 mm (148 to 10 at 1 m). v0.9.0's per-rim contact has the same step.
+- **A cliff in the tilted bounce, share's own:** 10-11 deg at 0.45 m (7-8 deg at 2 kHz), 14-15 deg at 1 m. The bounce falls from about 89 to 14 mm motors off (118 to 33 mm armed at idle), and from 148 to 10 at 1 m. At 10 deg the far rims touch 4 ms after the near ones, inside the near rims' 6.5 ms pulse: share joins and the spin stops (-3,435 to -137 deg/s). At 11 deg they touch at about 6 ms, as that pulse ends, and the spin it gave (-4,363 deg/s) carries through. Per-rim (share 0) the hop steps 35 mm at 6-7 deg instead. Not fixed before the owner's verdict.
 - **CONTACT events:** landings between the law's cutoff (0.76 m/s) and 1.29 m/s now bounce, so they report a CONTACT event (not a crash).
 - **The edge balance:** the floor meets only the bottom rim points, so on edge the quad balances at about 75 deg, not 90. Edge landings end on their backs more than the real quad's; the duct-top rims stay out.
 - **Tests changed by design:**
