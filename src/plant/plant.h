@@ -145,28 +145,36 @@ enum {
     // at e(v) v, e(v)^2 = PB_CONTACT_REST^2 - (PB_CONTACT_LOSS / v)^2, none
     // below PB_CONTACT_LOSS / PB_CONTACT_REST: no step at 1.29 m/s. Above
     // PB_CONTACT_CAP (the fastest filmed drop; 0: no cap) the speed out is
-    // held at the cap's, e(cap) cap.
-    // A loss speed of 0: PB_CONTACT_REST at every speed above 1.29 m/s and
-    // nothing below, as v0.9.0
+    // held at the cap's, e(cap) cap. The crash speed (CRASH_SPEED_WU x
+    // crashScale: 2.65 m/s on the raw Air65, 10.6 with quadmath's crash x4)
+    // still answers 0.10 above it, before the law. A loss and a cap of 0:
+    // PB_CONTACT_REST at every speed above 1.29 m/s and nothing below, as
+    // v0.9.0
     PB_CONTACT_LOSS = 62,       // m/s, >= 0
     PB_CONTACT_CAP = 63,        // m/s, >= 0
     // One landing, one bounce (physical model, v0.10.0): a rim or pack
     // corner that starts its impact pulse after another one in the same
     // landing (within one contactPulse of the first touch) leaves at the
-    // first one's speed out, blended by this from its own: a near-level
-    // landing's far rims, arriving fast with the spin the near rims gave,
-    // no longer throw that spin back. 0: each its own, as v0.9.0
+    // first one's speed out, blended by this from its own, and joins the
+    // first one's pulse that far into it (this fraction of its ticks), so
+    // the landing ends together: a near-level landing's far rims, arriving
+    // fast with the spin the near rims gave, no longer throw that spin
+    // back. A late joiner's pulse is that much shorter (one tick at the
+    // window's end). The first is the lowest footprint index among those
+    // starting in the same tick. 0: each its own, as v0.9.0
     PB_CONTACT_SHARE = 64,      // 0..1
     // Walls' restitution law (physical model, v0.10.0): PB_WALL_RESTITUTION
-    // as e_inf with this loss speed and cap, as the floor's. 0: constant, as
-    // v0.9.0 (hooks for the owner's wall-toss clips)
+    // as e_inf with this loss speed and cap, as the floor's. Both 0:
+    // constant, as v0.9.0 (hooks for the owner's wall-toss clips)
     PB_WALL_LOSS = 65,          // m/s, >= 0
     PB_WALL_CAP = 66,           // m/s, >= 0
     // The floor's friction with the quad upside down (physical model,
     // v0.10.0): a footprint point's Coulomb cap blends from
     // PB_FLOOR_FRICTION (body up at or above the horizon) to this (body up
     // straight down). Below 0: PB_FLOOR_FRICTION at every attitude, as v0.9.0
-    // (a hook for the owner's inverted slide clips)
+    // (a hook for the owner's inverted slide clips). With PB_FLOOR_FRICTION 0
+    // (the world's scrub) a value at or above 0 replaces the scrub past the
+    // horizon: set both
     PB_FLOOR_FRICTION_INV = 67, // mu, or below 0
     PB_LEN = 68,
 };

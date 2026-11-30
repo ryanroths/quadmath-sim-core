@@ -51,18 +51,24 @@
 // not use the estimate.
 //
 // v0.10.0 (owner, 2026-11-30): the floor's restitution law replaces target
-// T4, and a drop from the hover cut (about 2.3 m/s at the touch) now hops as
-// the law gives, so the log's one hop of 12 mm is held only at the log's own
-// speed: a sixth landing in acro, 'log', each whoop posed level just above
-// the floor sinking at 1.1 m/s (the speed of log 0's impact), throttle cut,
-// air mode latched. Contact is the lowest rim or pack corner (the Fractal75
-// sits on its pack, 11 mm under the rims).
-// Asserted, every case (the 6 in acro, the angle drop and the 22 drifts): at
-// most three hops, none over 100 mm (the law's hop from the cut is about
-// 60 mm); at rest within 0.6 s of the first contact (the log is back down at
-// 0.18 s; the angle-mode wind-up rocked the quad for 0.74 to 1.01 s); still
-// armed at the end, so the rest is not a disarm. The log landing: at most
-// one hop, no higher than 15 mm (the log's 12 mm and a quarter). The angle drop was reported
+// T4. The log's one hop of 12 mm is held at the log's own speed: a sixth
+// landing in acro, 'log', each whoop posed level just above the floor
+// sinking at 1.1 m/s (the speed of log 0's impact), throttle cut, air mode
+// latched. Contact is the lowest rim or pack corner (the Fractal75 sits on
+// its pack, 11 mm under the rims).
+// Asserted, every case: at rest within 0.5 s of the first contact (the log
+// is back down at 0.18 s; the angle-mode wind-up rocked the quad for 0.74 to
+// 1.01 s), still armed at the end, so the rest is not a disarm. Hops, by
+// what the case's impact is:
+//   - the Air65's drop and drifts from the 0.3 m cut (about 2.3 m/s, under
+//     the raw Air65's 2.65 m/s crash speed): the law's bounce, at most two
+//     hops, the first 40 to 80 mm (the law gives about 60);
+//   - the log landing: exactly one hop, 5 to 15 mm (the log's 12 mm and a
+//     quarter; the law gives about 10);
+//   - the rest, at most one hop of up to 15 mm, as before v0.10.0: the
+//     touches (0.05 m/s, under the law's 0.76 m/s cutoff), and the
+//     Fractal75's drop and drifts (about 2.6 m/s, over the raw Fractal75's
+//     2.14 m/s crash speed, which answers 0.10, not the law). The angle drop was reported
 // only, as the log did not fly angle mode; the angle-mode target now covers
 // it, and it is the drift's control: falling level, it rests by 0.1 s.
 // The table gives each case's cut (the hover's length) and its horizontal
@@ -86,10 +92,10 @@ const AUX1 = 4, AUX2 = 5;       // ARM; ANGLE (low: acro)
 const HOVER_Z = 0.3;            // m, the CG
 const ARMED_MS = 3000;          // from the cut
 const HOP_M = 0.001;            // the lowest rim or pack corner over 1 mm off the floor is a hop
-const MAX_HOPS = 3;
-const MAX_HOP_M = 0.1;
-const LOG_HOPS = 1, LOG_HOP_M = 0.015, LOG_SPEED = 1.1;
-const REST_BY_S = 0.6;
+const MAX_HOPS = 1, MAX_HOP_M = 0.015;               // touches, crashes
+const LAW_HOPS = 2, LAW_HOP_MIN = 0.04, LAW_HOP_M = 0.08; // the Air65 from the cut
+const LOG_HOPS = 1, LOG_HOP_MIN = 0.005, LOG_HOP_M = 0.015, LOG_SPEED = 1.1;
+const REST_BY_S = 0.5;
 const REST_LOW_M = 0.0005, REST_V = 0.01, REST_TURN = 0.05;
 const FRAME_TICKS = 10;         // 10 ms at the 1 kHz tick
 const HOVER_MS = 2500;          // the altitude-held hover before the cut
@@ -132,8 +138,13 @@ async function land(quad, kind, mode, hoverMs = HOVER_MS) {
     for (; t < 300; t++) tick();
     const tilt = 3 * Math.PI / 180;
     const reach = (plant.values.wheelbase.value / 2 + plant.values.ductOuterRadius.value) * Math.SQRT1_2;
+    const pv = (k) => plant.values[k].value;
+    // The lowest footprint point at the tilt: a rim, or a pack corner.
+    const lowRim = hb * Math.cos(tilt) + reach * Math.sin(tilt);
+    const lowPack = pv('packLength') > 0 && pv('packWidth') > 0
+      ? (hb + pv('packDrop')) * Math.cos(tilt) + (Math.abs(pv('packX')) + pv('packLength') / 2) * Math.sin(tilt) : -Infinity;
     const p = core.state.pos;
-    core.teleport({ pos: [p[0], p[1], hb * Math.cos(tilt) + reach * Math.sin(tilt) + 0.0005],
+    core.teleport({ pos: [p[0], p[1], Math.max(lowRim, lowPack) + 0.0005],
       quat: [Math.cos(tilt / 2), 0, Math.sin(tilt / 2), 0], vel: [0, 0, -0.05] });
   }
   if (kind === 'log') {
@@ -190,10 +201,11 @@ for (const r of rows) {
 }
 for (const r of rows) {
   const name = `${r.quad} ${r.kind} (${r.mode}${r.kind === 'drift' ? `, cut at ${f(r.cut, 2)} s` : ''})`;
-  const [hops, high] = r.kind === 'log' ? [LOG_HOPS, LOG_HOP_M] : [MAX_HOPS, MAX_HOP_M];
-  assert.ok(r.hops <= hops, `${name}: ${r.hops} hops, at most ${hops}`);
-  assert.ok(r.highest <= high, `${name}: a hop of ${f(r.highest * 1000, 1)} mm, at most ${high * 1000}`);
+  const law = r.quad === 'Air65' && (r.kind === 'drop' || r.kind === 'drift');
+  const [hops, low, high] = r.kind === 'log' ? [LOG_HOPS, LOG_HOP_MIN, LOG_HOP_M] : law ? [LAW_HOPS, LAW_HOP_MIN, LAW_HOP_M] : [MAX_HOPS, 0, MAX_HOP_M];
+  assert.ok(r.hops <= hops && (low === 0 || r.hops >= 1), `${name}: ${r.hops} hops, ${low ? '1 to ' : 'at most '}${hops}`);
+  assert.ok(r.highest <= high && r.highest >= low, `${name}: a hop of ${f(r.highest * 1000, 1)} mm, ${low ? `${low * 1000} to ` : 'at most '}${high * 1000}`);
   assert.ok(r.rest !== null && r.rest <= REST_BY_S, `${name}: at rest ${r.rest === null ? 'never' : `at ${f(r.rest, 3)} s`}, by ${REST_BY_S} s after the first contact`);
   assert.equal(r.armed, true, `${name}: still armed at the end`);
 }
-console.log(`landing: every case at most ${MAX_HOPS} hops of up to ${MAX_HOP_M * 1000} mm (the log's speed: ${LOG_HOPS} of up to ${LOG_HOP_M * 1000} mm), at rest by ${REST_BY_S} s, armed`);
+console.log(`landing: the Air65 from the cut ${LAW_HOPS} hops at most, the first ${LAW_HOP_MIN * 1000} to ${LAW_HOP_M * 1000} mm; the log's speed one hop of ${LOG_HOP_MIN * 1000} to ${LOG_HOP_M * 1000} mm; the rest at most ${MAX_HOPS} of up to ${MAX_HOP_M * 1000} mm; every case at rest by ${REST_BY_S} s, armed`);

@@ -410,15 +410,18 @@ static double lawRest(double e, double loss, double cap, double speedMs)
 }
 
 // The speed into the floor or a box top (world units) at or below which the
-// physical model's landing is soft (no bounce, the speed along the surface
-// kept at 0.85): 1.29 m/s, or with the law on, the law's own cutoff, below
-// which it gives no bounce anyway (v0.10.0: no step at 1.29 m/s).
+// physical model's landing is soft (no bounce, no CONTACT event, the speed
+// along the surface kept at 0.85): 1.29 m/s, or with the law on, the law's
+// own cutoff when that is lower (v0.10.0: no step at 1.29 m/s; a landing
+// between the cutoff and 1.29 m/s now bounces and so reports a CONTACT
+// event, not a crash). Never above 1.29 m/s, so a crash is always one: the
+// law answers nothing at or below its cutoff anyway.
 static double softLandingWU(void)
 {
-    if (!(contactRest >= 0 && contactLoss > 0)) {
+    if (!(contactRest > 0 && contactLoss > 0)) {
         return HARD_LANDING_WU;
     }
-    return contactRest > 0 ? contactLoss / contactRest * WS : INFINITY;
+    return fmin(HARD_LANDING_WU, contactLoss / contactRest * WS);
 }
 
 // resolveDuctHit (W:218-274) with quadmath's default whoop settings and this

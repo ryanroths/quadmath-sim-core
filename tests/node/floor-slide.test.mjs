@@ -33,7 +33,7 @@ async function slide(air, diff) {
   const v = (k) => air.values[k].value;
   // The lowest points: the duct bottoms, or the pack's underside when the
   // airframe has one (the Fractal75 from v0.10.0, owner's calipers).
-  const low = v('hullBelow') + (v('packLength') > 0 && v('packWidth') > 0 ? v('packDrop') : 0);
+  const low = v('hullBelow') + (v('packLength') > 0 && v('packWidth') > 0 ? Math.max(0, v('packDrop')) : 0);
   const core = await SimCore.load(wasm, { trace: false });
   core.configure({ diff, plant: air, world: { floorZ: 0, boxes: [] } });
   core.step(100);

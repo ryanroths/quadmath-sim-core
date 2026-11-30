@@ -1,9 +1,10 @@
 // The pack under the frame (v0.9.0, owner 2026-11-23): the airframe's
 // packDrop, packLength, packWidth and packX put the pack's underside's four
 // corners into the footprint, so the quad sits on the pack and two ducts as a
-// whoop does. Until the owner's measurements (D2) both airframes keep the
-// pack out (length and width 0); this test flies an EXAMPLE pack, not a
-// measured one: 3 mm below the duct bottoms, 45 x 12 mm, centred.
+// whoop does. The Air65 keeps the pack out (the frame touches first); the
+// Fractal75 has its measured pack from v0.10.0 (turtle-fractal75, floor-slide).
+// This test flies an EXAMPLE pack on the Air65, not a measured one: 3 mm
+// below the duct bottoms, 45 x 12 mm, centred.
 //
 // Asserted, motors off on the Air65:
 //   - the footprint has 9 points with the pack and 5 without;

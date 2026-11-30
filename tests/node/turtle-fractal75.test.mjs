@@ -52,7 +52,9 @@ for (const [name, axis, value] of STICKS) {
   const core = await SimCore.load(wasm, { trace: false });
   const r = core.configure({ diff, plant: f75, world: { floorZ: 0 } });
   const aux = r.lines.filter((l) => /^aux\s/.test(l.text));
-  assert.ok(aux.length >= 4 && aux.every((l) => l.status === 'applied'), aux.map((l) => `${l.text}: ${l.status}`).join('; '));
+  assert.equal(aux.length, 4);
+  assert.ok(aux.every((l) => l.status === 'applied'), aux.map((l) => `${l.text}: ${l.status}`).join('; '));
+  assert.deepEqual(r.added, []);
   const upZ = () => { const [, x, y] = core.state.quat; return 1 - 2 * (x * x + y * y); };
   const omega = () => Math.hypot(...core.state.omega);
   const ch = [1500, 1500, 1500, 1000, 1000, 1000, 1000, 1000];
@@ -76,17 +78,19 @@ for (const [name, axis, value] of STICKS) {
   run(300);
   assert.equal(core.fc.armed, true, `${name}: armed (flags ${core.fc.armingDisableFlags})`);
   assert.equal(core.fc.crashFlip, true, `${name}: armed into crash flip`);
-  // Full stick until upright, within 500 ms, then let go.
+  // Full stick until upright, within 500 ms, then let go (stick centred,
+  // AUX3 low), on the 4 ms input cadence.
   ch[axis] = value;
   let uprightMs = null;
-  for (let ms = 1; ms <= 500 && uprightMs === null; ms++) {
-    run(1);
-    if (upZ() > 0.9) uprightMs = ms;
-  }
+  run(500, (ms) => {
+    if (uprightMs === null && upZ() > 0.9) {
+      uprightMs = ms;
+      ch[axis] = 1500;
+      ch[AUX3] = 1000;
+    }
+  });
   assert.ok(uprightMs !== null, `${name}: upright within 500 ms of full stick (up Z ${upZ().toFixed(3)})`);
-  // AUX3 low, sticks centred: at rest upright on the pack.
-  ch[axis] = 1500;
-  ch[AUX3] = 1000;
+  // At rest upright on the pack.
   let minUp = 1;
   run(2000, (ms) => {
     if (ms > 1000) minUp = Math.min(minUp, upZ());
