@@ -101,8 +101,10 @@ export const PLANT_FIELDS = Object.freeze([
   'contactPulse',
   'contactRestitution', 'floorFriction',
   'packDrop', 'packLength', 'packWidth', 'packX',
+  'contactLossSpeed', 'contactCapSpeed', 'contactShare',
+  'wallLossSpeed', 'wallCapSpeed', 'floorFrictionInverted',
 ]);
-const PLANT_LEN = 62;
+const PLANT_LEN = 68;
 const PLANT_COUNT = { ocv: 7, ocvOverDischarge: 3 };
 const PB_WHEELBASE = 2;
 const PB_DUCT_RADIUS = 40;

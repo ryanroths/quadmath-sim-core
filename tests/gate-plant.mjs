@@ -287,6 +287,8 @@ function parityModel(quadCfg, { battery }) {
       ductOuterRadius: v(0), hullBelow: v(0), hullAbove: v(0), rpmHover: v(0), currentExponent: v(0), iQuiescent: v(0), motorDelay: v(0), electricalTau: v(0),
       ductHeight: v(0), wallFriction: v(0), wallRestitution: v(0), thrustExponent: v(2), contactPulse: v(0),
       contactRestitution: v(-1), floorFriction: v(0), packDrop: v(0), packLength: v(0), packWidth: v(0), packX: v(0),
+      contactLossSpeed: v(0), contactCapSpeed: v(0), contactShare: v(0), wallLossSpeed: v(0), wallCapSpeed: v(0),
+      floorFrictionInverted: v(-1),
     },
   };
 }

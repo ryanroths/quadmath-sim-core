@@ -139,7 +139,35 @@ enum {
     PB_PACK_LENGTH = 59,        // m, along the body x axis
     PB_PACK_WIDTH = 60,         // m, along the body y axis
     PB_PACK_X = 61,             // m, + forward
-    PB_LEN = 62,
+    // The floor's restitution law (physical model, v0.10.0): a fixed energy
+    // lost per impact as well as the proportional one. A footprint point
+    // meeting the floor or a box top at v (below the crash speed) comes back
+    // at e(v) v, e(v)^2 = PB_CONTACT_REST^2 - (PB_CONTACT_LOSS / v)^2, none
+    // below PB_CONTACT_LOSS / PB_CONTACT_REST: no step at 1.29 m/s. v is
+    // taken at most PB_CONTACT_CAP (the fastest filmed drop; 0: no cap).
+    // A loss speed of 0: PB_CONTACT_REST at every speed above 1.29 m/s and
+    // nothing below, as v0.9.0
+    PB_CONTACT_LOSS = 62,       // m/s, >= 0
+    PB_CONTACT_CAP = 63,        // m/s, >= 0
+    // One landing, one bounce (physical model, v0.10.0): a rim or pack
+    // corner that starts its impact pulse after another one in the same
+    // landing (within one contactPulse of the first touch) leaves at the
+    // first one's speed out, blended by this from its own: a near-level
+    // landing's far rims, arriving fast with the spin the near rims gave,
+    // no longer throw that spin back. 0: each its own, as v0.9.0
+    PB_CONTACT_SHARE = 64,      // 0..1
+    // Walls' restitution law (physical model, v0.10.0): PB_WALL_RESTITUTION
+    // as e_inf with this loss speed and cap, as the floor's. 0: constant, as
+    // v0.9.0 (hooks for the owner's wall-toss clips)
+    PB_WALL_LOSS = 65,          // m/s, >= 0
+    PB_WALL_CAP = 66,           // m/s, >= 0
+    // The floor's friction with the quad upside down (physical model,
+    // v0.10.0): a footprint point's Coulomb cap blends from
+    // PB_FLOOR_FRICTION (body up at or above the horizon) to this (body up
+    // straight down). Below 0: PB_FLOOR_FRICTION at every attitude, as v0.9.0
+    // (a hook for the owner's inverted slide clips)
+    PB_FLOOR_FRICTION_INV = 67, // mu, or below 0
+    PB_LEN = 68,
 };
 
 // The lowest state of charge a physical pack reaches (the last
@@ -259,6 +287,10 @@ double sc_world_support_bounce(double impactMs, double bounceScale, double crash
 // (PB_CONTACT_REST), or below 0 for quadmath's ductHit restitution; the plant
 // sets it every tick.
 void sc_world_set_contact_restitution(double rest);
+// The restitution laws (v0.10.0, PB_CONTACT_LOSS, PB_CONTACT_CAP, PB_WALL_LOSS,
+// PB_WALL_CAP), m/s; 0, 0, 0, 0 outside the physical model. The plant sets
+// them every tick.
+void sc_world_set_contact_law(double loss, double cap, double wallLoss, double wallCap);
 // The CG's height above the floor when resting on it (edge state after a
 // pose or a floor move).
 void sc_world_set_rest_height(double metres);

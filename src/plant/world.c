@@ -214,6 +214,10 @@ static scBox_t boxes[SC_WORLD_BOX_CAP];
 static int boxCount;
 static bool solidsStale = true;     // the footprint hull's solids need building (boxes changed)
 static double contactRest = -1;     // PB_CONTACT_REST, or below 0: quadmath's ductHit restitution
+static double contactLoss = 0;      // PB_CONTACT_LOSS, m/s: 0, the restitution is constant
+static double contactCap = 0;       // PB_CONTACT_CAP, m/s: 0, no cap
+static double wallLoss = 0;         // PB_WALL_LOSS, m/s
+static double wallCap = 0;          // PB_WALL_CAP, m/s
 static scBox_t triggers[SC_WORLD_TRIGGER_CAP];
 static bool triggerInside[SC_WORLD_TRIGGER_CAP];
 static int triggerCount;
@@ -380,6 +384,34 @@ static double vdot(const double a[3], const double b[3])
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+// The restitution law (v0.10.0, PB_CONTACT_LOSS, PB_WALL_LOSS): a fixed
+// energy lost per impact as well as the proportional one, e(v)^2 = e^2 -
+// (loss / v)^2 at the speed in v (m/s, taken at most cap when cap > 0), none
+// at or below loss / e. A loss of 0: e at every speed, as v0.9.0.
+static double lawRest(double e, double loss, double cap, double speedMs)
+{
+    if (!(loss > 0)) {
+        return e;
+    }
+    const double v = cap > 0 ? fmin(speedMs, cap) : speedMs;
+    if (!(v * e > loss)) {
+        return 0;
+    }
+    return sqrt(e * e - (loss / v) * (loss / v));
+}
+
+// The speed into the floor or a box top (world units) at or below which the
+// physical model's landing is soft (no bounce, the speed along the surface
+// kept at 0.85): 1.29 m/s, or with the law on, the law's own cutoff, below
+// which it gives no bounce anyway (v0.10.0: no step at 1.29 m/s).
+static double softLandingWU(void)
+{
+    if (!(contactRest >= 0 && contactLoss > 0)) {
+        return HARD_LANDING_WU;
+    }
+    return contactRest > 0 ? contactLoss / contactRest * WS : INFINITY;
+}
+
 // resolveDuctHit (W:218-274) with quadmath's default whoop settings and this
 // airframe's scales; no rng. vel in world units, omega in body rad/s.
 static bool ductHit(double vel[3], double omega[3], const double n[3], double into, bool floor,
@@ -394,7 +426,8 @@ static bool ductHit(double vel[3], double omega[3], const double n[3], double in
     // undersides and edges (with the restitution there too, a quad posed
     // across a gym seam at 8 m/s took an 8 mm push in a tick: plant-world 42).
     const bool own = contactRest >= 0 && floor;
-    double rest = crashed ? 0.10 : own ? contactRest : 0.24 + 0.11 * BOUNCE_STR * bounceScale;
+    double rest = crashed ? 0.10 : own ? lawRest(contactRest, contactLoss, contactCap, into / WS)
+                                       : 0.24 + 0.11 * BOUNCE_STR * bounceScale;
     if (floor && !crashed && !own) {
         rest *= 0.55;
     }
@@ -451,8 +484,9 @@ static bool wallBounce(double vel[3], const double n[3], double into, double res
 {
     const double vn = vdot(vel, n);
     const double leave = vn < 0 ? vn : -into;
+    const double e = lawRest(rest, wallLoss, wallCap, into / WS);
     for (int k = 0; k < 3; k++) {
-        vel[k] += n[k] * (-(1 + rest) * leave);
+        vel[k] += n[k] * (-(1 + e) * leave);
     }
     return into > CRASH_SPEED_WU * crashScale;
 }
@@ -690,7 +724,7 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
         const double impact = -cv[1];
         cp[1] = floorY;
         floorHit = true;
-        if (impact > HARD_LANDING_WU) {
+        if (impact > softLandingWU()) {
             static const double up[3] = { 0, 1, 0 };
             const bool crashed = ductHit(cv, omega, up, impact, true, bounceScale, crashScale, spinScale);
             if (pad) {
@@ -1023,7 +1057,7 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
         const double into = fmax(0, -bestSide * cv[bestAxis]);
         const bool top = bestAxis == 1 && bestSide > 0;
         bool crashed = false;
-        if (top && into <= HARD_LANDING_WU) {
+        if (top && into <= softLandingWU()) {
             // Resting on or landing softly on a box top: as on the floor.
             cv[1] = fmax(cv[1], 0);
             cv[0] *= 0.85;
@@ -1956,7 +1990,7 @@ uint32_t sc_world_hull_hit(const sc_hull_contact_t *c, double vel[3], double bou
     bool crashed = false;
     *scrub = false;
     memcpy(normal, c->normal, 3 * sizeof(double));
-    if (top && into <= HARD_LANDING_WU) {
+    if (top && into <= softLandingWU()) {
         // Resting on or landing softly on a box top's edge: as on the floor,
         // up (a tilted normal would walk the quad off the edge slowly).
         cv[1] = fmax(cv[1], 0);
@@ -2033,16 +2067,26 @@ double sc_world_support_bounce(double impactMs, double bounceScale, double crash
 {
     const double into = impactMs * WS;
     *crashed = into > CRASH_SPEED_WU * crashScale;
-    if (!(into > HARD_LANDING_WU)) {
+    if (!(into > softLandingWU())) {
         return 0;
     }
-    const double rest = *crashed ? 0.10 : contactRest >= 0 ? contactRest : (0.24 + 0.11 * BOUNCE_STR * bounceScale) * 0.55;
+    const double rest = *crashed ? 0.10
+                        : contactRest >= 0 ? lawRest(contactRest, contactLoss, contactCap, impactMs)
+                                           : (0.24 + 0.11 * BOUNCE_STR * bounceScale) * 0.55;
     return rest * impactMs;
 }
 
 void sc_world_set_contact_restitution(double rest)
 {
     contactRest = rest;
+}
+
+void sc_world_set_contact_law(double loss, double cap, double wLoss, double wCap)
+{
+    contactLoss = loss;
+    contactCap = cap;
+    wallLoss = wLoss;
+    wallCap = wCap;
 }
 
 // The gap (m) from a footprint point (module frame) straight down to the

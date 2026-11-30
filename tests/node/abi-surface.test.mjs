@@ -55,6 +55,8 @@ const PB_NAME = {
   ocvOverDischarge: 'OCV_OVER', ductHeight: 'DUCT_HEIGHT', wallFriction: 'WALL_FRICTION', wallRestitution: 'WALL_RESTITUTION',
   thrustExponent: 'THRUST_EXP', contactPulse: 'CONTACT_PULSE', contactRestitution: 'CONTACT_REST', floorFriction: 'FLOOR_FRICTION',
   packDrop: 'PACK_DROP', packLength: 'PACK_LENGTH', packWidth: 'PACK_WIDTH', packX: 'PACK_X',
+  contactLossSpeed: 'CONTACT_LOSS', contactCapSpeed: 'CONTACT_CAP', contactShare: 'CONTACT_SHARE',
+  wallLossSpeed: 'WALL_LOSS', wallCapSpeed: 'WALL_CAP', floorFrictionInverted: 'FLOOR_FRICTION_INV',
 };
 assert.deepEqual([...PLANT_FIELDS].sort(), Object.keys(PB_NAME).sort(), 'every airframe field has a PB_ name');
 assert.equal(Object.keys(PB).length, PLANT_FIELDS.length + 1, 'plant.h has a PB_ entry per field, plus PB_LEN');
@@ -79,7 +81,13 @@ assert.equal(PB.THRUST_EXP + 1, PB.CONTACT_PULSE, 'contactPulse follows thrustEx
 assert.equal(PB.CONTACT_PULSE + 1, PB.CONTACT_REST, 'contactRestitution follows contactPulse');
 assert.equal(PB.CONTACT_REST + 1, PB.FLOOR_FRICTION, 'floorFriction follows contactRestitution');
 assert.equal(PB.FLOOR_FRICTION + 1, PB.PACK_DROP, 'the pack follows floorFriction');
-assert.equal(PB.PACK_X + 1, PB.LEN, 'packX is the last slot');
+assert.equal(PB.PACK_X + 1, PB.CONTACT_LOSS, 'the restitution law follows the pack');
+assert.equal(PB.CONTACT_LOSS + 1, PB.CONTACT_CAP, 'contactCapSpeed follows contactLossSpeed');
+assert.equal(PB.CONTACT_CAP + 1, PB.CONTACT_SHARE, 'contactShare follows contactCapSpeed');
+assert.equal(PB.CONTACT_SHARE + 1, PB.WALL_LOSS, "the walls' law follows contactShare");
+assert.equal(PB.WALL_LOSS + 1, PB.WALL_CAP, 'wallCapSpeed follows wallLossSpeed');
+assert.equal(PB.WALL_CAP + 1, PB.FLOOR_FRICTION_INV, 'floorFrictionInverted follows wallCapSpeed');
+assert.equal(PB.FLOOR_FRICTION_INV + 1, PB.LEN, 'floorFrictionInverted is the last slot');
 
 const core = await SimCore.load(module);
 core.configure('');
