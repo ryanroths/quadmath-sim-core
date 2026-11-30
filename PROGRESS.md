@@ -8763,3 +8763,45 @@ Quadmath drops wall x1.37 and bounce x2 on the bf core and keeps crash x4; PHYS_
 - T1 and T4's numbers.
 
 **The tag:** v0.9.0 goes on the merge of this branch, after the owner merges.
+
+## 2026-11-30 | Phase 2 | v0.10.0 contact, part 1: the floor's restitution law, one landing one bounce, the Fractal75's pack (not released)
+
+Owner's brief: build and A/B only; nothing ships until the wall-toss clips, the slide clips and the propwash logs, and everything goes out as one release. Detail, per-clip tables and scripts: the owner's notes, `notes/physics-v010/part1.md` (part 0: `part0.md`).
+
+### The clips
+
+The owner's three Air65 drop clips (2026-11-28, 240 fps), tracked frame by frame. Each lands on a duct's edge at 3.0-3.6 m/s and hops once: airtime 179, 254 and 253 ms (the one scale-free measure), about 40, 72 and 79 mm. Each then re-lands on edge and tips flat. No clip has a second airborne hop; the "second bounce" timed by eye was the tip-over. None was level.
+
+### The fit
+
+Swept on v0.9.0's wasm (0.30-0.60, tilt 60-90 deg, in-plane 0-45 deg, speed +-10%):
+- every e matches each clip's airtime at some attitude;
+- clips 2 and 3 also need their sideways travel and an on-edge re-landing, which only 0.40 and up give;
+- so e_inf 0.40-0.60, and 0.50 is taken. Provisional: an effective value for the sim's edge geometry, from on-edge drops only.
+- The loss speed (0.38 m/s, no bounce below 0.76) has no data. The cap (3.6 m/s, the fastest filmed impact) holds the speed out at e(3.6) x 3.6 = 1.76 m/s above it.
+
+### Commits
+
+1. **caf90de: six slots, off by default.** contactLossSpeed, contactCapSpeed, contactShare, wallLossSpeed, wallCapSpeed, floorFrictionInverted (PB_LEN 62 -> 68). At the defaults, 16 of 16 runs are identical every tick to v0.9.0 (its own js, wasm, airframes).
+2. **fa4c226: the law on.** contactRestitution 0.50, contactLossSpeed 0.38, contactCapSpeed 3.6, contactShare 1, and the Fractal75's pack (11 mm, 61.73 x 15 mm, centred; owner's calipers). The Fractal75 takes the Air65's law until its own drops are filmed.
+   - The cap holds the speed out, not e.
+   - One landing, one bounce: a later rim or pack corner leaves at the first one's speed out and joins its pulse that far in.
+
+### Results
+
+- **Level drops, motors off:**
+  - Air65: 93 and 16 mm from 0.45 m; 153, 30 and a third from 1 m (capped).
+  - Fractal75: 99 and 17; 155 and 31.
+  - v0.9.0 gave 2-5 mm.
+- **Tilted drops:** the Air65 ends upright from every roll 0-45 deg at 0.45 m and 1 m, at 1 and 2 kHz, motors off and armed. The Fractal75 stays upright at 3 and 10 deg.
+- **Clips at their matched attitude:** 167, 254 and 243 ms against 179, 254 and 253.
+
+### Left
+
+- **The Fractal75's pack edge:** a tilted landing on it spins the quad onto its back from 12 deg at 0.45 m and 17 deg at 1 m. The pack's own restitution is unmeasured.
+- **A cliff at 10-11 deg** (7-8 deg at 2 kHz). The far rims land outside the 6.5 ms window, and the bounce falls from about 89 to 14 mm. v0.9.0's per-rim contact has the same step.
+- **The edge balance:** the floor meets only the bottom rim points, so on edge the quad balances at about 75 deg, not 90. Edge landings end on their backs more than the real quad's; the duct-top rims stay out.
+- **Tests changed by design:** landing (the log's hop held at the log's 1.1 m/s; at most three hops otherwise; the contact is the lowest rim or pack corner), floor-slide (posed on the pack), turtle-fractal75 (new).
+- **Known-failing:** world-slot-wedge fails as on v0.9.0 (#5).
+- **Not run:** run-all and the browser tests.
+- **The A/B:** quadmath `ab/v010-contact`, local.
