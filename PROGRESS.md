@@ -8811,3 +8811,53 @@ Swept on v0.9.0's wasm (0.30-0.60, tilt 60-90 deg, in-plane 0-45 deg, speed +-10
 - **Known-failing:** world-slot-wedge fails as on v0.9.0 (#5).
 - **Not run:** run-all and the browser tests.
 - **The A/B:** quadmath `ab/v010-contact`, local.
+
+## 2026-12-01 | Phase 2 | Ramps, R0: stored, read by nothing; the zero-ramp replay (not released)
+
+The owner's go (2026-12-01): a ramp collider for QuadMath's Playground slides, built in steps on `contact/ramp` (stacked on `contact/v010-bounce`). The plan, with its contract, tests and open questions, is the owner's notes `notes/playground/ramp-core-plan.md`. **What the ramps are for: slide disarms.** Fly onto a slide, disarm, slide down dead, re-arm before its end, fly out. **The gate at every step:** every existing map flies bit for bit as before.
+
+### What R0 is
+
+- **A ramp record.** It has a module-frame footprint, the axis its slope runs along (0 x, 1 y), the top's height at the footprint's min and max end, a vertical thickness, and its own friction (owner: slides are slick plastic). Omitted, the friction is the airframe's floorFriction. The record also carries kind and id.
+- **`configure({ world: { ramps } })`.** JS quantises the record and checks it: footprint, axis, thickness, at most 60 degrees (plant.c's friction takes a normal more than 60 degrees off the vertical as a wall's), friction 0..2.
+  - **The ABI:** `sc_world_ramp` (8 int32 and axis, kind, id) checks the same on the integers, with the 60 degree edge exactly where JS puts it.
+  - **world.c's `sc_world_add_ramp`** stores the ramp apart from the boxes (`ramps[]`, up to `SC_WORLD_RAMP_CAP` 1024). `scBox_t` and every box path are untouched, and nothing reads the ramps yet.
+- **The world's keys are checked.** `WORLD_KEYS` (floorZ, boxes, triggers, ramps) is exported, and any other world key is refused. v0.9.0 dropped an unknown key without a word, so a host sending ramps to it would have got slides with no solid.
+- **The ABI version stays 1.** The export is appended, as the FC readouts were.
+- **The Playground fixture.** `tests/fixtures/maps/playground.json` comes from the layout's core list by `scripts/export-playground.mjs`: 259 boxes and 33 ramps, with their layout form, module form and micrometres. quadmath's `rampToModule` test is to pin the same numbers.
+- **The replay tool.** `tools/bitident.mjs <base> <candidate> --maps <dir>...` flies two builds in lockstep and compares blockBytes and the event queue every tick (below).
+- **`tests/node/world-ramp.test.mjs`** (in run-all): WORLD_KEYS, the fixture taken, unknown keys refused, 13 bad records refused in JS and the same refused in C, the cap, and R0's "act on nothing". The Playground with and without its ramps flies the same 5,800 ticks.
+
+### The zero-ramp replay (R0's gate)
+
+**Base:** `contact/v010-bounce` f11aac1 (wasm 41475267, rebuilt byte-exact on the same WSL toolchain). **Candidate:** this commit (wasm f1f4764f). Both are built by `scripts/build.sh`'s recipe.
+
+**Command:** `node tools/bitident.mjs ../sim-core-v010 . --maps tests/fixtures/maps --maps <export> --controls tests/fixtures/maps/playground.json`.
+- **22 worlds:** the 9 old fixture maps (quadmath de9b15d), the Playground's 259 boxes, and all 12 of quadmath's maps as its page sends them today. The 12 were exported from origin/main 0fcd79e with `tools/coach_rig_pilot.mjs` `mapWorld`: rig 85, house with its yard 555, depot 1,543, bando 502, and the 8 older rooms.
+- **88 sessions:** each world with the Air65 and the Fractal75, at quadmath's crash x4 and raw. 16.27 million ticks a core.
+- **Result: 88 of 88 identical every tick**, blockBytes and events (7.9 min). Armed in all 88.
+- **What the sweep touched** (flights with a CONTACT on a box, of those aimed): tops 2,389 / 2,464, walls 2,283 / 2,464, undersides 1,907 / 2,464, vertical edges 2,274 / 2,464. There were 2,304 crashes (mostly the raw airframes'), and all 44 crash-x4 sessions slid off a box top's edge onto the floor.
+- **Controls** (quadmath-de9b15d/backyard, Air65 crash x4):
+  - the mass moved 1 ulp: differs at tick 1;
+  - one box top raised 1 um: differs at tick 6,901, the first flight that hits it;
+  - a ramp 1 km away: identical;
+  - the Playground with its 33 ramps and without: identical. That is R0's "act on nothing"; from R1 it differs by design.
+
+**Also identical:**
+- **D1 `determinism-repeat`:** the 12 scenarios' trace hashes are the same on base and candidate (the same stdout).
+- **quadmath's Node flights on its real colliders.** Run in two copies of origin/main 0fcd79e, one with each core vendored:
+  - The Bando's and the Depot's three autopilot laps (`flyBandoLoop`, `flyDepotLoop`): the same sample hash. They have no touches, so this is flight only.
+  - The Rig's six coach lines: `fly_coach_rig.mjs --write` gives a byte-identical `sim-coach-lines.js` on both.
+  - The owner's two logs replayed (`test_sim_tricks_logs.mjs`, open air): pass on both, the same output but for timings.
+- **Passing:** abi-surface; world-ramp.
+
+**Not run:**
+- run-all: one session runs the full sim tests at a time, so the owner is asked first;
+- the browser A/B of the two cores on quadmath's page;
+- node-vs-chrome.
+
+### Found on the way (for R1 and the page)
+
+- **The ground brake** (0.55 v, within 15 mm of any surface) will hold ramp tops too once `clearanceWith` sees them. With the drag, it sets each bed's terminal speed, for example 1.8 m/s on a 15 degree run-out at friction 0.1, against 2.8 m/s without the brake. It is in the owner's notes for a decision.
+- **Betaflight's runaway-takeoff prevention** is on in the owner's diffs (the default) and has disarmed a replay here before (the delay grid). A re-arm while tilted and turning on a slide may meet it, as the real quad would.
+- **The page side** (the Playground session's to build) is in the owner's notes, `ramp-contract.md`: switch re-arm on a slide in Easy mode (today Easy arms only on the throttle after a 1 s hold), no stuck, turtle, crash or respawn prompts while sliding, and Tune's armed changes rebooting Betaflight mid-slide.
