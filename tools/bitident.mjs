@@ -282,6 +282,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
   };
   const p = new Pair(await mk(base, world), await mk(cand, worldB, mutateB), label);
   const cov = Object.fromEntries(CLASSES.map((k) => [k, { flown: 0, touched: 0 }]));
+  const armedSweep = { flown: 0, armed: 0 };          // the armed sweep's flights still armed at their end
   const thrHover = Math.round(1000 + 1000 * hover);
   const speeds = full ? [1, 3, 6] : [3];
   const flyTargets = () => {
@@ -292,6 +293,10 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
         p.boxTouch = false;
         p.pose({ pos: t.pose, quat: t.quat, vel });
         p.run(1500);
+        if (p.ch[4] > 1500) {
+          armedSweep.flown++;
+          if (p.a.fc.armed) armedSweep.armed++;
+        }
         cov[t.cls].flown++;
         if (p.boxTouch) cov[t.cls].touched++;
       }
@@ -342,7 +347,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
     p.run(2000);
     restTouched = p.boxTouch;
   }
-  return { first: p.first, ticks: p.tick, armed, cov, crashes: p.crashes, faulted: p.faulted, restTouched };
+  return { first: p.first, ticks: p.tick, armed, armedSweep, cov, crashes: p.crashes, faulted: p.faulted, restTouched };
 }
 
 // ---- the replay
@@ -363,7 +368,7 @@ for (const m of maps) {
       if (r.first) bad++;
       const touched = CLASSES.map((k) => `${k} ${r.cov[k].touched}/${r.cov[k].flown}`).join(', ');
       console.log(`${label.padEnd(36)} ${String(r.ticks).padStart(7)} ticks ${r.first ? `DIFFERS at tick ${r.first.tick} (${r.first.what}, ${r.first.flight})` : 'identical'}`
-        + `  armed ${r.armed ? 'yes' : 'NO'}${r.faulted ? ' FAULT' : ''}; box touched: ${touched}; crashes ${r.crashes}${r.restTouched === null ? '' : `; slide off a top ${r.restTouched ? 'touched' : 'no touch'}`}`);
+        + `  armed ${r.armed ? 'yes' : 'NO'} (armed sweep: ${r.armedSweep.armed}/${r.armedSweep.flown} still armed at their end)${r.faulted ? ' FAULT' : ''}; box touched: ${touched}; crashes ${r.crashes}${r.restTouched === null ? '' : `; slide off a top ${r.restTouched ? 'touched' : 'no touch'}`}`);
       if (full) coverage.push({ map: m.name, quad: quad[0], ...r.cov, crashes: r.crashes });
     }
   }
