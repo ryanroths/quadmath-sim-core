@@ -229,18 +229,28 @@ int sc_world_add_trigger(const int32_t um[6], int id);
 // floorFriction). Returns the ramp's number, SC_ERR_BAD_ARG or SC_ERR_FULL.
 #define SC_WORLD_RAMP_CAP 1024
 int sc_world_add_ramp(const int32_t um[8], int axis, int kind, int id);
+// After sc_world_point: the friction of the ramp top that point stood on (its
+// own), or below 0 (not on a ramp's top, or the ramp takes the airframe's
+// floorFriction). A point on a ramp also returns flag 4 with flag 2.
+double sc_world_point_friction(void);
+// After sc_world_point: true when a ramp answered the point, with that face's
+// outward normal (module frame) in n: the contact normal (a ramp top's push is
+// straight up, not along it).
+bool sc_world_point_normal(double n[3]);
 // Ground clearance at a module-frame point (m), as quadmath's hook computes it.
 double sc_world_clearance_at(const double pos[3]);
 // After a pose: contact and trigger edge state for the new position.
 void sc_world_pose_sync(const double pos[3]);
 // After the floor moved: floor and trigger edge state only.
 void sc_world_edge_sync(const double pos[3]);
-// Contact after integration; returns flags (1 floor, 2 box) and queues events.
+// Contact after integration; returns flags (1 floor, 2 box, and 4 with 2 a ramp)
+// and queues events.
 uint32_t sc_world_contact(double pos[3], double vel[3], double omega[3], double dt, double bounceScale,
                           double crashScale, double spinScale);
 // One footprint point (module frame, m and m/s; startPos where the point was
 // at the start of the tick): floor and boxes, no floor pad, no spin kick.
-// Corrects pos and vel in place; returns flags (1 floor, 2 box).
+// Corrects pos and vel in place; returns flags (1 floor, 2 box, and 4 with 2 a
+// ramp).
 // faceMask: SC_WORLD_ALL_FACES (a footprint point: every face and the
 // floor), or a duct's side point's face kinds (sc_world_face_bit of their
 // outward normals, box vertical faces), met among the boxes sc_world_near

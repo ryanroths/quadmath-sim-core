@@ -988,6 +988,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
     double rw[CONTACTS][3], target[CONTACTS][3], normal[CONTACTS][3];
     double slip[CONTACTS][3];           // unit tangential slip at contact, or zero
     double mu[CONTACTS];                // a wall's Coulomb friction, or -1: the world's tangential target
+    double surfMu[CONTACTS];            // a ramp top's own friction under a footprint point's row, or -1
     double r0[FOOTPRINT_MAX][3];
     bool active[CONTACTS];
     bool spec[CONTACTS];                // a speculative contact: the normal row only, no push, no friction
@@ -1007,6 +1008,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
     uint32_t flags = 0;
     bool anyFloor = false, anyScrub = false;
     bool floorOnly[FOOTPRINT_MAX];   // the point met the floor plane and no box this tick
+    for (int c = 0; c < CONTACTS; c++) {
+        surfMu[c] = -1;
+    }
     for (int k = 0; k < footprintCount; k++) {
         active[k] = false;
         spec[k] = pulse[k] = false;
@@ -1027,6 +1031,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                                           blk[PB_SPIN_SCALE], SC_WORLD_ALL_FACES, blk[PB_WALL_RESTITUTION], &floorHit,
                                           &scrub, &wall);
         mu[k] = wall ? blk[PB_WALL_FRICTION] : -1;
+        surfMu[k] = sc_world_point_friction();
+        double rampN[3];
+        const bool onRamp = sc_world_point_normal(rampN);
         floorOnly[k] = floorHit && !(f & 2);
         flags |= f;
         anyFloor = anyFloor || floorHit;
@@ -1043,7 +1050,8 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
             pushAt[k][a] = dp[a];
         }
         // The contact normal: the way the point was pushed out, or failing
-        // that (a touch with no push) the way its velocity was turned.
+        // that (a touch with no push) the way its velocity was turned; a
+        // ramp's, its face's (a slope's top pushes straight up).
         double len = sqrt(dot3(dp, dp));
         const double *dir = dp;
         if (!(len > 0)) {
@@ -1052,6 +1060,10 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         }
         if (!(len > 0)) {
             continue;
+        }
+        if (onRamp) {
+            dir = rampN;
+            len = 1;
         }
         for (int a = 0; a < 3; a++) {
             normal[k][a] = dir[a] / len;
@@ -1387,6 +1399,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         bool floorHit = false, scrub = false, wall = false;
         flags |= sc_world_point(pt, vt, st, dt, blk[PB_BOUNCE_SCALE], blk[PB_CRASH_SCALE], blk[PB_SPIN_SCALE],
                                 SC_WORLD_ALL_FACES, blk[PB_WALL_RESTITUTION], &floorHit, &scrub, &wall);
+        const double pf = sc_world_point_friction();
+        double rampN[3];
+        const bool onRamp = sc_world_point_normal(rampN);
         anyFloor = anyFloor || floorHit;
         anyScrub = anyScrub || scrub;
         double dp[3];
@@ -1401,13 +1416,14 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         rowRim[c] = k;
         spec[c] = pulse[c] = false;
         mu[c] = wall ? blk[PB_WALL_FRICTION] : -1;
-        const double vin = dot3(vtIn, dp) / len;
+        surfMu[c] = pf;
+        const double vin = onRamp ? dot3(vtIn, rampN) : dot3(vtIn, dp) / len;
         double sl[3];
         for (int a = 0; a < 3; a++) {
             pushHi[a] = fmax(pushHi[a], dp[a]);
             pushLo[a] = fmin(pushLo[a], dp[a]);
             rw[c][a] = rw[k][a];
-            normal[c][a] = dp[a] / len;
+            normal[c][a] = onRamp ? rampN[a] : dp[a] / len;
             target[c][a] = vt[a];
             sl[a] = vtIn[a] - vin * normal[c][a];
             pushAt[c][a] = dp[a];
@@ -1545,6 +1561,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
             bool floorHit = false, scrub = false, wall = false;
             flags |= sc_world_point(pt, vt, st, dt, blk[PB_BOUNCE_SCALE], blk[PB_CRASH_SCALE], blk[PB_SPIN_SCALE],
                                     SC_WORLD_ALL_FACES, blk[PB_WALL_RESTITUTION], &floorHit, &scrub, &wall);
+            const double pf = sc_world_point_friction();
+            double rampN[3];
+            const bool onRamp = sc_world_point_normal(rampN);
             anyFloor = anyFloor || floorHit;
             anyScrub = anyScrub || scrub;
             double dp[3];
@@ -1561,11 +1580,12 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
             rowRim[c] = k;
             spec[c] = pulse[c] = false;
             mu[c] = wall ? blk[PB_WALL_FRICTION] : -1;
-            const double vin = dot3(vtIn, dp) / len;
+            surfMu[c] = pf;
+            const double vin = onRamp ? dot3(vtIn, rampN) : dot3(vtIn, dp) / len;
             double sl[3];
             for (int a = 0; a < 3; a++) {
                 rw[c][a] = rw[k][a];
-                normal[c][a] = dp[a] / len;
+                normal[c][a] = onRamp ? rampN[a] : dp[a] / len;
                 target[c][a] = vt[a];
                 sl[a] = vtIn[a] - vin * normal[c][a];
             }
@@ -1801,6 +1821,17 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                 continue;
             }
             mu[c] = mus;
+            if (surfMu[c] >= 0) {
+                // A ramp's own friction (a slide's, slick plastic), blended
+                // to the inverted value upside down as the floor's is.
+                mu[c] = surfMu[c];
+                if (blk[PB_FLOOR_FRICTION_INV] >= 0) {
+                    const double upZ = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
+                    if (upZ < 0) {
+                        mu[c] += (blk[PB_FLOOR_FRICTION_INV] - mu[c]) * -upZ;
+                    }
+                }
+            }
             double wxr[3], vp[3];
             cross3(omW, rw[c], wxr);
             for (int a = 0; a < 3; a++) {

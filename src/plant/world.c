@@ -225,14 +225,21 @@ static int triggerCount;
 // Ramps (v0.10.0, the Playground's slides): an axis-aligned footprint, a top
 // and a bottom plane sloped along one horizontal axis, vertical sides. Stored
 // apart from the boxes, so a box's storage and every box path are as they
-// were; a map with no ramps runs as before, bit for bit. Stored only: no
-// contact, clearance or hull query reads them yet (the ramp plan's R0).
+// were; a map with no ramps runs as before, bit for bit (each ramp is a loop
+// of its own beside the boxes' loops, empty with no ramps). The ramp plan's
+// R1: a footprint point (and quadmath's CG point) meets a ramp's six faces,
+// pushed out along the face's normal (a slope's, so the floor's friction
+// along it slides the quad down); the clearance and the inside tests see
+// ramps. Not yet: seams with other solids (R2), the ducts' side points,
+// levels and edges (R3), the hull (R4), the speculative rows (R5).
 typedef struct {
     double min[3], max[3];          // world units: the bounding box
     int sax;                        // the world axis the slope runs along: 0 (x) or 2 (z)
     double t0, t1;                  // the top (world y) at min[sax] and at max[sax]
     double thick;                   // vertical: the bottom is the top less thick everywhere
     double friction;                // Coulomb friction on its top, or below 0: the airframe's floorFriction
+    double k;                       // the top's rise along sax per world unit
+    double n[3];                    // the top's unit outward normal (the bottom's is its opposite)
     int kind, id;
 } scRamp_t;
 static scRamp_t ramps[SC_WORLD_RAMP_CAP];
@@ -246,6 +253,8 @@ typedef struct {
     double plane;
     uint64_t lastUs;
     bool crashed;                   // the last CONTACT event for it was a crash
+    double slope;                   // a ramp's sloped face: its rise along sax (0 for every other face)
+    int sax;                        // and that axis (-1 for every other face)
 } scFace_t;
 static scFace_t touched[CONTACT_FACES];
 static int touchedCount;
@@ -399,9 +408,129 @@ int sc_world_add_ramp(const int32_t um[8], int axis, int kind, int id)
     r->t1 = topLo * WS;
     r->thick = thick * WS;
     r->friction = um[7] < 0 ? -1 : um[7] * 1e-6;
+    r->k = (r->t1 - r->t0) / (r->max[r->sax] - r->min[r->sax]);
+    const double inv = 1 / sqrt(1 + r->k * r->k);
+    r->n[0] = r->n[2] = 0;
+    r->n[r->sax] = -r->k * inv;
+    r->n[1] = inv;
     r->kind = kind;
     r->id = id;
     return rampCount++;
+}
+
+// A ramp's six faces: 0 and 1 its ends (the slope axis's min and max side),
+// 2 and 3 its sides (the cross axis's), 4 its top and 5 its bottom (sloped).
+// Each has a face kind (axis and side, for a face mask): the ends and sides
+// are a box's vertical faces, the top a box top and the bottom an underside,
+// whatever the slope (at most 60 degrees).
+static int rampFaceAx(const scRamp_t *r, int f)
+{
+    return f < 2 ? r->sax : f < 4 ? 2 - r->sax : 1;
+}
+
+static int rampFaceSide(int f)
+{
+    return f == 4 ? 1 : f == 5 ? -1 : (f & 1) ? 1 : -1;
+}
+
+// The top's height over world point w (the plane's, beyond the footprint too).
+static double rampTopAt(const scRamp_t *r, const double w[3])
+{
+    return r->t0 + r->k * (w[r->sax] - r->min[r->sax]);
+}
+
+// How far w is inside face f along its normal (world units): above 0 inside,
+// below 0 outside. The top and bottom: the distance from the sloped plane.
+static double rampDepth(const scRamp_t *r, int f, const double w[3])
+{
+    if (f < 4) {
+        const int ax = rampFaceAx(r, f);
+        return (f & 1) ? r->max[ax] - w[ax] : w[ax] - r->min[ax];
+    }
+    const double top = rampTopAt(r, w);
+    return (f == 4 ? top - w[1] : w[1] - (top - r->thick)) * r->n[1];
+}
+
+static void rampNormal(const scRamp_t *r, int f, double n[3])
+{
+    n[0] = n[1] = n[2] = 0;
+    if (f < 4) {
+        n[rampFaceAx(r, f)] = (f & 1) ? 1 : -1;
+        return;
+    }
+    for (int a = 0; a < 3; a++) {
+        n[a] = f == 4 ? r->n[a] : -r->n[a];
+    }
+}
+
+// Strictly inside (as insideAnother tests a box), or inside or on it.
+static bool rampInside(const scRamp_t *r, const double w[3], double margin)
+{
+    for (int f = 0; f < 6; f++) {
+        if (!(rampDepth(r, f, w) > margin)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool rampContains(const scRamp_t *r, const double w[3])
+{
+    for (int f = 0; f < 6; f++) {
+        if (rampDepth(r, f, w) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether a ramp other than skip has w strictly inside it.
+static bool insideRamp(int skip, const double w[3])
+{
+    for (int i = 0; i < rampCount; i++) {
+        if (i != skip && rampInside(&ramps[i], w, 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Within PAST_WU of the ramp's bounding box on every axis.
+static bool rampNear(const scRamp_t *r, const double w[3])
+{
+    for (int a = 0; a < 3; a++) {
+        if (w[a] < r->min[a] - PAST_WU || w[a] > r->max[a] + PAST_WU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The friction of the surface the last point resolved stood on, when that
+// was a ramp's top (its own, or below 0 the airframe's floorFriction): read
+// by plant.c for that point's row (sc_world_point_friction).
+static double pointFriction = -1;
+
+// And when the last point's response was a ramp's, that face's normal (world
+// units): plant.c's row takes it as the contact normal, since a ramp top's
+// push (straight up onto the slope, below) is not along it.
+static bool pointHasNormal;
+static double pointNormal[3];
+
+double sc_world_point_friction(void)
+{
+    return pointFriction;
+}
+
+bool sc_world_point_normal(double n[3])
+{
+    if (!pointHasNormal) {
+        return false;
+    }
+    n[0] = -pointNormal[2];
+    n[1] = -pointNormal[0];
+    n[2] = pointNormal[1];
+    return true;
 }
 
 // Height above whatever is directly underneath: the floor raised by floorPad,
@@ -416,6 +545,17 @@ static double clearanceWith(const double pos[3], double floorPad)
         if (w[0] >= b->min[0] && w[0] <= b->max[0] && w[2] >= b->min[2] && w[2] <= b->max[2] && b->max[1] <= w[1]
             && b->max[1] > top) {
             top = b->max[1];
+        }
+    }
+    // A ramp's top under the point: its height there (a slope's, so the
+    // brake, the ground effect and airborne follow a quad on a slide).
+    for (int i = 0; i < rampCount; i++) {
+        const scRamp_t *r = &ramps[i];
+        if (w[0] >= r->min[0] && w[0] <= r->max[0] && w[2] >= r->min[2] && w[2] <= r->max[2]) {
+            const double t = rampTopAt(r, w);
+            if (t <= w[1] && t > top) {
+                top = t;
+            }
         }
     }
     return (w[1] - top) / WS;
@@ -656,7 +796,13 @@ static bool deepInSolid(const double p[3])
             j++;
         }
         if (j == boxCount) {
-            return false;
+            int r = 0;
+            while (r < rampCount && !rampContains(&ramps[r], q)) {
+                r++;
+            }
+            if (r == rampCount) {
+                return false;
+            }
         }
     }
     return true;
@@ -744,12 +890,13 @@ static bool crossedInOpen(const double start[3], const double end[3], int ax, in
 // plane) was touched within CONTACT_GAP_US. upgrade (the footprint): a crash
 // on a face whose last event was not one is reported even inside the gap, so
 // a second rim slamming down just after a softer first one is still a crash.
-static void touchFace(int ax, int side, double plane, int id, double into, bool crashed, bool upgrade)
+static void touchKey(int ax, int side, double plane, double slope, int sax, int id, double into, bool crashed,
+                     bool upgrade)
 {
     int oldest = 0;
     for (int k = 0; k < touchedCount; k++) {
         scFace_t *f = &touched[k];
-        if (f->ax == ax && f->side == side && f->plane == plane) {
+        if (f->ax == ax && f->side == side && f->plane == plane && f->slope == slope && f->sax == sax) {
             if (sc_time_us - f->lastUs > CONTACT_GAP_US) {
                 contactEvent(SC_EVENT_CONTACT, id, into, crashed);
                 f->crashed = crashed;
@@ -765,8 +912,28 @@ static void touchFace(int ax, int side, double plane, int id, double into, bool 
         }
     }
     contactEvent(SC_EVENT_CONTACT, id, into, crashed);
-    const scFace_t f = { ax, side, plane, sc_time_us, crashed };
+    const scFace_t f = { ax, side, plane, sc_time_us, crashed, slope, sax };
     touched[touchedCount < CONTACT_FACES ? touchedCount++ : oldest] = f;
+}
+
+static void touchFace(int ax, int side, double plane, int id, double into, bool crashed, bool upgrade)
+{
+    touchKey(ax, side, plane, 0, -1, id, into, crashed, upgrade);
+}
+
+// A touch of ramp face f: an end or a side keyed as a box's face there (so a
+// ramp's side and a box's coplanar face are one surface), the top or bottom
+// by its plane (its height over sax 0, its slope and that axis; a flat one as
+// a box top or underside at that height).
+static void rampTouch(const scRamp_t *r, int f, double into, bool crashed, bool upgrade)
+{
+    const int ax = rampFaceAx(r, f), side = rampFaceSide(f);
+    if (f < 4) {
+        touchKey(ax, side, side > 0 ? r->max[ax] : r->min[ax], 0, -1, r->id, into, crashed, upgrade);
+        return;
+    }
+    const double plane = r->t0 - r->k * r->min[r->sax] - (f == 5 ? r->thick : 0);
+    touchKey(1, side, plane, r->k, r->k == 0 ? -1 : r->sax, r->id, into, crashed, upgrade);
 }
 
 // One contact point against the floor and the boxes (H:3150-3204, with the
@@ -789,6 +956,8 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
     const double floorY = (floorZ + (pad ? FLOOR_PAD_M : 0)) * WS;
     uint32_t flags = 0;
     bool floorHit = false, wallHit = false, otherHit = false;
+    pointFriction = -1;
+    pointHasNormal = false;
     if (cp[1] < floorY && (faceMask & FACE_BIT(1, 1))) {
         const double impact = -cv[1];
         cp[1] = floorY;
@@ -827,6 +996,7 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
     bool forceBegan = false;
     for (int pass = 0; pass < BOX_PASSES; pass++) {
         int bestBox = -1, bestAxis = 0, bestSide = 0;
+        int bestRamp = -1, bestRampFace = 0;     // or a ramp's face (ramps are walked after the boxes)
         double bestDepth = INFINITY, bestReach = INFINITY;
         int bestRank = 4;
         bool anyNear = false;
@@ -1103,13 +1273,151 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
                 bestRank = boxRank;
             }
         }
-        if (pass == 0 && !forceBegan && (faceMask & ALL_FACES) == ALL_FACES && anyNear
+        // Ramps (R1): a footprint point or quadmath's CG point, not yet a
+        // duct's side point (R3). The rules are a box's, by the same ranks
+        // (an exposed top the tick began on or above first, then a surface,
+        // then a face of a ramp the tick began deep inside), with each face's
+        // depth and travel along its own normal. The top is a plane, extended
+        // past the footprint as a box top's is: a point coming down a slide
+        // into the next, flatter bed lands on that bed's top, not its end.
+        // No seams yet (R2): every ramp face is a surface.
+        for (int ri = 0; ri < rampCount && !nearOnly; ri++) {
+            const scRamp_t *r = &ramps[ri];
+            if (!rampNear(r, cp)) {
+                continue;
+            }
+            anyNear = true;
+            bool began = true;
+            if (forceBegan) {
+                began = rampNear(r, start);
+            } else {
+                for (int f = 0; f < 6 && began; f++) {
+                    began = rampDepth(r, f, start) > ON_FACE_WU;
+                }
+            }
+            bool outside = false;
+            int touchF = -1, faceF = -1, faceRank = 4;
+            double faceDepth = INFINITY;
+            for (int f = 0; f < 6; f++) {
+                const int ax = rampFaceAx(r, f), side = rampFaceSide(f);
+                const double depth = rampDepth(r, f, cp);
+                if (depth <= FACE_EPS) {
+                    if (depth < 0) {
+                        outside = true;
+                        break;
+                    }
+                    if (touchF < 0 && (faceMask & FACE_BIT(ax, side))) {
+                        touchF = f;
+                    }
+                    continue;
+                }
+                if (!(faceMask & FACE_BIT(ax, side))) {
+                    continue;
+                }
+                double n[3];
+                rampNormal(r, f, n);
+                bool top = false;
+                if (f == 4 && rampDepth(r, 4, start) <= ON_FACE_WU) {
+                    double above[3];
+                    for (int a = 0; a < 3; a++) {
+                        above[a] = cp[a] + n[a] * (depth + PAST_WU);
+                    }
+                    top = !insideAnother(-1, above) && !insideRamp(ri, above);
+                }
+                if (!began && !top) {
+                    const double travel = (start[0] - tickPos[0]) * n[0] + (start[1] - tickPos[1]) * n[1]
+                                          + (start[2] - tickPos[2]) * n[2];
+                    if (depth > fmax(0, travel) + ON_FACE_WU) {
+                        continue;           // farther than the point came in this tick
+                    }
+                }
+                const int rank = top ? 0 : 1;
+                if (rank < faceRank || (rank == faceRank && depth < faceDepth)) {
+                    faceF = f;
+                    faceDepth = depth;
+                    faceRank = rank;
+                }
+            }
+            if (outside) {
+                continue;
+            }
+            if (touchF >= 0) {
+                flags |= 2 | 4;
+                double n[3];
+                rampNormal(r, touchF, n);
+                rampTouch(r, touchF, fmax(0, -vdot(cv, n)), false, !pad);
+                if (touchF == 4) {
+                    pointFriction = r->friction;
+                }
+                continue;
+            }
+            const int rampRank = faceRank == 0 ? 0 : began ? 2 : faceRank;
+            if (faceF >= 0 && (rampRank < bestRank || (rampRank == bestRank && faceDepth < bestDepth))) {
+                bestBox = -1;
+                bestRamp = ri;
+                bestRampFace = faceF;
+                bestDepth = faceDepth;
+                bestRank = rampRank;
+            }
+        }
+        if (pass == 0 && !forceBegan && (faceMask & ALL_FACES) == ALL_FACES && anyNear && bestRamp < 0
             && (bestBox < 0 || (bestRank >= 2 && bestAxis == 1)) && deepInSolid(start)) {
             forceBegan = true;
             pass--;
             continue;
         }
         forceBegan = false;
+        if (bestRamp >= 0) {
+            // Out along the face's normal, and answered along it: a slope's
+            // top is the floor's (its law, its soft landing, the point's
+            // friction in plant.c), its ends and sides are walls, its bottom
+            // an underside.
+            flags |= 2 | 4;
+            const scRamp_t *r = &ramps[bestRamp];
+            double n[3];
+            rampNormal(r, bestRampFace, n);
+            if (bestRampFace == 4) {
+                // A top: straight up onto the plane. The tick's drop under
+                // gravity is straight down, so a point held by friction ends
+                // where it began; pushed out along the normal, the part of
+                // that drop along the slope stayed, and a quad at rest on 8
+                // degrees (under friction 0.2) crept 1.4 mm/s down it. The
+                // contact's normal (plant.c's row) is still the slope's.
+                cp[1] = rampTopAt(r, cp);
+            } else {
+                for (int a = 0; a < 3; a++) {
+                    cp[a] += n[a] * bestDepth;
+                }
+            }
+            pointHasNormal = true;
+            memcpy(pointNormal, n, sizeof(pointNormal));
+            const double into = fmax(0, -vdot(cv, n));
+            const bool top = bestRampFace == 4;
+            bool crashed = false;
+            if (top && into <= softLandingWU()) {
+                // Resting on or landing softly on a ramp's top: as on the
+                // floor, along its normal (the speed into it gone, 0.85 of the
+                // speed along it kept: the parity model's scrub; the physical
+                // model's friction replaces it).
+                const double vn = vdot(cv, n), keep = fmax(vn, 0);
+                for (int a = 0; a < 3; a++) {
+                    cv[a] = n[a] * keep + (cv[a] - n[a] * vn) * 0.85;
+                }
+                scrub = true;
+                otherHit = true;
+            } else if (!pad && wallRest >= 0 && bestRampFace < 4) {
+                crashed = wallBounce(cv, n, into, wallRest, crashScale);
+                wallHit = true;
+            } else {
+                crashed = ductHit(cv, omega, n, into, top, bounceScale, crashScale, spinScale);
+                otherHit = true;
+            }
+            if (top) {
+                pointFriction = r->friction;
+            }
+            rampTouch(r, bestRampFace, into, crashed, !pad);
+            continue;
+        }
         if (bestBox < 0) {
             break;
         }
@@ -2095,7 +2403,7 @@ bool sc_world_inside(const double pos[3])
 {
     double cp[3];
     mod2world(pos, cp);
-    return insideAnother(-1, cp);
+    return insideAnother(-1, cp) || insideRamp(-1, cp);
 }
 
 bool sc_world_point_in(const double pos[3])
@@ -2114,6 +2422,11 @@ bool sc_world_point_in(const double pos[3])
             return true;
         }
     }
+    for (int i = 0; i < rampCount; i++) {
+        if (rampInside(&ramps[i], w, FACE_EPS)) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -2123,6 +2436,11 @@ bool sc_world_in_solid(const double pos[3])
     mod2world(pos, w);
     for (int j = 0; j < boxCount; j++) {
         if (contains(&boxes[j], w)) {
+            return true;
+        }
+    }
+    for (int i = 0; i < rampCount; i++) {
+        if (rampContains(&ramps[i], w)) {
             return true;
         }
     }

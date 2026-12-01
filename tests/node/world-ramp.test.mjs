@@ -1,5 +1,5 @@
-// Ramps (v0.10.0, the ramp plan's R0, owner's go 2026-12-01): the world
-// takes them and stores them, and so far nothing reads them.
+// Ramps (v0.10.0, the ramp plan's R0 and R1, owner's go 2026-12-01): the
+// world takes them, checks them and stores them; from R1 they are solid.
 //
 // Asserted:
 //   - WORLD_KEYS names 'ramps', and configure() refuses any other world key
@@ -12,10 +12,9 @@
 //     60 degrees, a friction outside 0..2, a footprint that is not 2 numbers;
 //     world.c refuses the same on the integers (the 60 degree edge exactly
 //     where JS puts it) and a ramp past SC_WORLD_RAMP_CAP;
-//   - R0: ramps act on nothing. The Playground's boxes, with and without its
-//     ramps, fly the same every tick: a drop onto the open slide's entry and
-//     onto the tube's trough, motors off, and an armed hop. (From R1 ramps
-//     are solid and this section is replaced by their contact tests.)
+//   - R1: ramps are solid: dropped onto the open slide's entry the quad lands
+//     on it and slides; with no ramps it falls through (the contact itself:
+//     tests/node/ramp-slide.test.mjs).
 //
 //   node tests/node/world-ramp.test.mjs
 //
@@ -113,46 +112,34 @@ const refused = [
   console.log('world-ramp: world.c refuses the same, the 60 degree edge where JS puts it, and past 1024 ramps');
 }
 
-// ---- R0: ramps act on nothing
+// ---- R1: ramps are solid. Dropped onto the open slide's entry, motors off,
+// the quad lands on it (contact flag 4, the ramp's id) and slides down; with
+// the same boxes and no ramps it falls through the slide.
 {
-  const SLIDE = fx.ramps.find((r) => r.part === 'SLIDE/bed1').module;
-  const TROUGH = fx.ramps.find((r) => r.part === 'TUBE/floor1').module;
-  const over = (m, up) => {
-    const c = [(m.min[0] + m.max[0]) / 2, (m.min[1] + m.max[1]) / 2];
-    return [c[0], c[1], Math.max(m.topAtMin, m.topAtMax) + up];
-  };
-  const fly = async (world) => {
+  const SLIDE = fx.ramps.find((r) => r.part === 'SLIDE/bed1');
+  const m = SLIDE.module;
+  const c0 = [(m.min[0] + m.max[0]) / 2, (m.min[1] + m.max[1]) / 2];
+  const zTop = (m.topAtMin + m.topAtMax) / 2;
+  const drop = async (world) => {
     const core = await SimCore.load(wasm, { trace: false });
     core.configure({ diff, plant: air, world });
-    const ch = [1500, 1500, 1500, 1000, 1000, 1000, 1000, 1000];
-    const out = [];
-    const run = (n) => {
-      for (let k = 0; k < n; k++) {
-        if (core.simTimeUs % 4000 === 0) core.input(ch, core.simTimeUs);
-        core.step(1);
-        out.push(core.blockBytes());
-        out.push(new TextEncoder().encode(JSON.stringify(core.events())));
-      }
-    };
-    run(300);
-    core.teleport({ pos: over(SLIDE, 0.5) });
-    run(1500);
-    core.teleport({ pos: over(TROUGH, 0.5), vel: [0.5, 0, 0] });
-    run(1500);
-    ch[4] = 2000;
-    run(400);
-    ch[3] = 1600;
-    run(600);
-    ch[3] = 1000;
-    run(1500);
-    return out;
+    core.step(300);
+    core.teleport({ pos: [c0[0], c0[1], zTop + 0.3] });
+    let flags = 0, zMin = Infinity;
+    const ids = new Set();
+    for (let k = 0; k < 600; k++) {
+      core.step(1);
+      flags |= core.state.contactFlags;
+      zMin = Math.min(zMin, core.state.pos[2]);
+      for (const e of core.events()) if (e.kind === 'contact') ids.add(e.box);
+    }
+    return { flags, zMin, ids, speed: Math.hypot(...core.state.vel) };
   };
-  const a = await fly({ floorZ: 0, boxes });
-  const b = await fly({ floorZ: 0, boxes, ramps });
-  assert.equal(a.length, b.length);
-  for (let i = 0; i < a.length; i++) {
-    assert.ok(a[i].length === b[i].length && a[i].every((v, k) => v === b[i][k]), `R0: tick ${Math.floor(i / 2)} the same with the ramps`);
-  }
-  console.log(`world-ramp: R0, the Playground with and without its ramps: ${a.length / 2} ticks identical (ramps act on nothing yet)`);
+  const on = await drop({ floorZ: 0, boxes, ramps });
+  const off = await drop({ floorZ: 0, boxes });
+  assert.ok((on.flags & 6) === 6 && on.ids.has(SLIDE.id), `lands on the slide (flags ${on.flags}, ids ${[...on.ids]})`);
+  assert.ok(on.zMin > zTop - 0.6 && on.speed > 0.3, `stays on it and slides (lowest ${on.zMin.toFixed(3)} m, ${on.speed.toFixed(2)} m/s at 0.6 s)`);
+  assert.ok(off.zMin < zTop - 0.5, `with no ramps it falls through the slide (lowest ${off.zMin.toFixed(3)} m, the bed's top ${zTop.toFixed(3)})`);
+  console.log(`world-ramp: R1, dropped on the open slide's entry it lands on ramp ${SLIDE.id} and slides (${on.speed.toFixed(2)} m/s at 0.6 s); with no ramps it falls through to ${off.zMin.toFixed(3)} m (what is under the slide)`);
 }
 console.log('world-ramp: PASS');

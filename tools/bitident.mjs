@@ -414,7 +414,7 @@ if (CONTROLS) {
     const pgSpot = clearSpot(pgBoxes);
     const pgTargets = sweepTargets(`playground:${pgBoxes.length}`, pgBoxes).slice(0, 8);
     const r = await session({ label: 'playground', world: pg, worldB: { ...pg, ramps: pgRamps }, quad, crash4: true, targets: pgTargets, spot: pgSpot, rest: null, full: false });
-    console.log(`control: ${`the Playground with its ${pgRamps.length} ramps vs without`.padEnd(46)} ${r.first ? `differs at tick ${r.first.tick} (${r.first.flight})` : 'identical'} (identical while ramps act on nothing; from R1 they differ by design)`);
+    console.log(`control: ${`the Playground with its ${pgRamps.length} ramps vs without`.padEnd(46)} ${r.first ? `differs at tick ${r.first.tick} (${r.first.flight})` : 'identical'} (R0: identical, ramps acted on nothing; from R1 it differs only where a flight meets a ramp: information, not a check)`);
   } else {
     console.log('control: ramp controls skipped (the candidate takes no ramps)');
   }
