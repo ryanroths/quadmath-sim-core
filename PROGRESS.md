@@ -8836,7 +8836,7 @@ The owner's go (2026-12-01): a ramp collider for QuadMath's Playground slides, b
 - **22 worlds:** the 9 old fixture maps (quadmath de9b15d), the Playground's 259 boxes, and all 12 of quadmath's maps as its page sends them today. The 12 were exported from origin/main 0fcd79e with `tools/coach_rig_pilot.mjs` `mapWorld`: rig 85, house with its yard 555, depot 1,543, bando 502, and the 8 older rooms.
 - **88 sessions:** each world with the Air65 and the Fractal75, at quadmath's crash x4 and raw. 16.27 million ticks a core.
 - **Result: 88 of 88 identical every tick**, blockBytes and events (7.9 min). Armed in all 88.
-- **What the sweep touched** (flights with a CONTACT on a box, of those aimed): tops 2,389 / 2,464, walls 2,283 / 2,464, undersides 1,907 / 2,464, vertical edges 2,274 / 2,464. There were 2,304 crashes (mostly the raw airframes'), and all 44 crash-x4 sessions slid off a box top's edge onto the floor.
+- **What the sweep touched** (flights with a CONTACT on a box, of those aimed): tops 2,389 / 2,464, walls 2,283 / 2,464, undersides 1,907 / 2,464, vertical edges 2,274 / 2,464. There were 2,304 crashes (mostly the raw airframes'), and every one of the 44 crash-x4 sessions flew the slide off a box top's edge (in contact with the top; where it went after is not checked).
 - **Controls** (quadmath-de9b15d/backyard, Air65 crash x4):
   - the mass moved 1 ulp: differs at tick 1;
   - one box top raised 1 um: differs at tick 6,901, the first flight that hits it;
