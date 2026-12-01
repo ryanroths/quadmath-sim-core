@@ -8849,7 +8849,7 @@ The owner's go (2026-12-01): a ramp collider for QuadMath's Playground slides, b
   - The Bando's and the Depot's three autopilot laps (`flyBandoLoop`, `flyDepotLoop`): the same sample hash. They have no touches, so this is flight only.
   - The Rig's six coach lines: `fly_coach_rig.mjs --write` gives a byte-identical `sim-coach-lines.js` on both.
   - The owner's two logs replayed (`test_sim_tricks_logs.mjs`, open air): pass on both, the same output but for timings.
-- **Passing:** abi-surface; world-ramp.
+- **Passing:** abi-surface; world-ramp; plant-world, run alone (its argument checks go through the rewritten `#quantiseWorld`; no existing test or tool passes a world with any other key).
 
 **Not run:**
 - run-all: one session runs the full sim tests at a time, so the owner is asked first;
