@@ -102,6 +102,7 @@
  "sc_world_clear:function",
  "sc_world_clearance:function",
  "sc_world_floor:function",
+ "sc_world_ramp:function",
  "sc_world_trigger:function",
  "schedulerConfig_Registry:global",
  "serialConfig_Registry:global",

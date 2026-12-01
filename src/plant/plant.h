@@ -223,6 +223,12 @@ double sc_world_floor_z(void);
 void sc_world_set_floor(int32_t zUm);
 int sc_world_add_box(const int32_t um[6], int kind, int id);
 int sc_world_add_trigger(const int32_t um[6], int id);
+// A ramp (v0.10.0), module-frame micrometres: x0 y0 x1 y1 (footprint), the
+// top at the footprint's min and max end along axis (0 x, 1 y), the vertical
+// thickness, and its friction in millionths (-1: the airframe's
+// floorFriction). Returns the ramp's number, SC_ERR_BAD_ARG or SC_ERR_FULL.
+#define SC_WORLD_RAMP_CAP 1024
+int sc_world_add_ramp(const int32_t um[8], int axis, int kind, int id);
 // Ground clearance at a module-frame point (m), as quadmath's hook computes it.
 double sc_world_clearance_at(const double pos[3]);
 // After a pose: contact and trigger edge state for the new position.

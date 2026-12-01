@@ -37,6 +37,7 @@ const TESTS = [
   ['D4 reset vs fresh load', 'tests/node/reset-vs-fresh.test.mjs'],
   ['X1 black box vs WebFPV (F1 F2 F4)', 'tests/node/blackbox-webfpv.test.mjs'],
   ['M4 plant and world API: contact, triggers, pose, pack, argument checks', 'tests/node/plant-world.test.mjs'],
+  ['v0.10.0 ramps (R0): the world takes and checks them, WORLD_KEYS, unknown keys refused; ramps act on nothing yet', 'tests/node/world-ramp.test.mjs'],
   ['M4 world: quad wedged in a slot comes to rest (round 3 high)', 'tests/node/world-slot-wedge.test.mjs', [],
     { skip: 'known failing, issue #5 https://github.com/ryanroths/quadmath-sim-core/issues/5' }],
   ['M4 bench hover and turtle flips from a blackbox log (tools/hover-from-log.mjs, synthetic frames)', 'tests/node/hover-from-log.test.mjs'],

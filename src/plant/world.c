@@ -1,6 +1,7 @@
 /*
  * World: a floor, axis-aligned boxes and trigger volumes, the ground-clearance
- * query, and contact. Geometry arrives quantised (integer micrometres, module
+ * query, and contact; ramps (v0.10.0) are stored beside the boxes, read by
+ * nothing yet. Geometry arrives quantised (integer micrometres, module
  * frame) through the ABI, so every host builds the same world.
  *
  * Contact and clearance are ports of quadmath's sim.html hooks (onSubstep
@@ -221,6 +222,21 @@ static double wallCap = 0;          // PB_WALL_CAP, m/s
 static scBox_t triggers[SC_WORLD_TRIGGER_CAP];
 static bool triggerInside[SC_WORLD_TRIGGER_CAP];
 static int triggerCount;
+// Ramps (v0.10.0, the Playground's slides): an axis-aligned footprint, a top
+// and a bottom plane sloped along one horizontal axis, vertical sides. Stored
+// apart from the boxes, so a box's storage and every box path are as they
+// were; a map with no ramps runs as before, bit for bit. Stored only: no
+// contact, clearance or hull query reads them yet (the ramp plan's R0).
+typedef struct {
+    double min[3], max[3];          // world units: the bounding box
+    int sax;                        // the world axis the slope runs along: 0 (x) or 2 (z)
+    double t0, t1;                  // the top (world y) at min[sax] and at max[sax]
+    double thick;                   // vertical: the bottom is the top less thick everywhere
+    double friction;                // Coulomb friction on its top, or below 0: the airframe's floorFriction
+    int kind, id;
+} scRamp_t;
+static scRamp_t ramps[SC_WORLD_RAMP_CAP];
+static int rampCount;
 static double floorZ;               // module-frame height of the ground plane, m
 static double restHeight = FLOOR_PAD_M; // the CG above the floor at rest, m
 static bool onFloor;
@@ -297,6 +313,7 @@ void sc_world_reset(void)
     boxCount = 0;
     solidsStale = true;
     triggerCount = 0;
+    rampCount = 0;
     floorZ = 0;
     onFloor = true;
     touchedCount = 0;
@@ -345,6 +362,46 @@ int sc_world_add_trigger(const int32_t um[6], int id)
     triggers[triggerCount].id = id;
     triggerInside[triggerCount] = false;
     return triggerCount++;
+}
+
+// A ramp in module-frame micrometres: x0 y0 x1 y1 (the footprint), the top's
+// height at the footprint's min and at its max end along axis (0: module x, 1:
+// module y), the vertical thickness, and its friction in millionths (-1: the
+// airframe's floorFriction). Refused: an empty footprint, no thickness, a
+// slope over 60 degrees (plant.c's friction takes a contact normal more than
+// 60 degrees off the vertical as a wall's, so a steeper top would not be one),
+// a friction outside 0..2. The module-to-world swap flips the slope axis, so
+// the top at the world's min end is the module's max end's.
+int sc_world_add_ramp(const int32_t um[8], int axis, int kind, int id)
+{
+    if (rampCount >= SC_WORLD_RAMP_CAP) {
+        return SC_ERR_FULL;
+    }
+    if ((axis != 0 && axis != 1) || um[0] >= um[2] || um[1] >= um[3] || um[6] <= 0
+        || (um[7] != -1 && (um[7] < 0 || um[7] > 2000000))) {
+        return SC_ERR_BAD_ARG;
+    }
+    const double len = (double)um[2 + axis] - um[axis];
+    if (fabs((double)um[5] - um[4]) > 1.7320508075688772 * len) {
+        return SC_ERR_BAD_ARG;
+    }
+    scRamp_t *r = &ramps[rampCount];
+    const double lo[2] = { um[0] * 1e-6, um[1] * 1e-6 }, hi[2] = { um[2] * 1e-6, um[3] * 1e-6 };
+    const double topLo = um[4] * 1e-6, topHi = um[5] * 1e-6, thick = um[6] * 1e-6;
+    r->min[0] = -hi[1] * WS;
+    r->max[0] = -lo[1] * WS;
+    r->min[2] = -hi[0] * WS;
+    r->max[2] = -lo[0] * WS;
+    r->min[1] = (fmin(topLo, topHi) - thick) * WS;
+    r->max[1] = fmax(topLo, topHi) * WS;
+    r->sax = axis == 0 ? 2 : 0;
+    r->t0 = topHi * WS;
+    r->t1 = topLo * WS;
+    r->thick = thick * WS;
+    r->friction = um[7] < 0 ? -1 : um[7] * 1e-6;
+    r->kind = kind;
+    r->id = id;
+    return rampCount++;
 }
 
 // Height above whatever is directly underneath: the floor raised by floorPad,
