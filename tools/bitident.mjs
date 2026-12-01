@@ -227,6 +227,7 @@ class Pair {
     this.first = null;
     this.flight = 'setup';
     this.boxTouch = false;
+    this.firstBox = null;           // the first box a CONTACT event names (the world's ids: the box's index by default)
     this.crashes = 0;
     this.ch = [1500, 1500, 1500, 1000, 1000, 1000, 1000, 1000];
     this.faulted = false;
@@ -255,7 +256,10 @@ class Pair {
         if (this.first === null && JSON.stringify(ea) !== JSON.stringify(eb)) this.mark('events');
         for (const e of ea) {
           if (e.kind === 'contact') {
-            if (e.box >= 0) this.boxTouch = true;
+            if (e.box >= 0) {
+              this.boxTouch = true;
+              if (this.firstBox === null) this.firstBox = { box: e.box, flight: this.flight, tick: this.tick };
+            }
             if (e.crashed) this.crashes++;
           }
         }
@@ -347,7 +351,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
     p.run(2000);
     restTouched = p.boxTouch;
   }
-  return { first: p.first, ticks: p.tick, armed, armedSweep, cov, crashes: p.crashes, faulted: p.faulted, restTouched };
+  return { first: p.first, ticks: p.tick, armed, armedSweep, cov, crashes: p.crashes, faulted: p.faulted, restTouched, firstBox: p.firstBox };
 }
 
 // ---- the replay
@@ -392,9 +396,15 @@ if (CONTROLS) {
   };
   console.log(`\ncontrols on ${m.name}, ${quad[0]} crash x4`);
   await check('mass moved 1 ulp (must differ)', { mutateB: (air) => { air.values.mass.value *= 1 + Number.EPSILON; } }, true);
-  const k = targets.find((t) => t.cls === 'top').box;
-  const moved = { ...m.world, boxes: boxes.map((b, i) => (i === k ? { min: b.min, max: [b.max[0], b.max[1], b.max[2] + 1e-6] } : b)) };
-  await check(`box ${k} top raised 1 um (must differ)`, { worldB: moved }, true);
+  // The box raised is the first one these flights touch (a box no flight
+  // reaches would prove nothing): found by a run of the same flights.
+  const seen = await session({ label: 'find a touched box', world: m.world, quad, crash4: true, targets, spot, rest: null, full: false });
+  if (seen.firstBox === null) throw new Error('controls: no flight touched a box');
+  const k = seen.firstBox.box;
+  // Moved 1 um along all three axes, so whichever face was met moves.
+  const um1 = (v) => v.map((x) => x + 1e-6);
+  const moved = { ...m.world, boxes: boxes.map((b, i) => (i === k ? { min: um1(b.min), max: um1(b.max) } : b)) };
+  await check(`box ${k} moved 1 um (first touched: ${seen.firstBox.flight}, tick ${seen.firstBox.tick}; must differ)`, { worldB: moved }, true);
   if (cand.worldKeys && cand.worldKeys.includes('ramps')) {
     const far = { ...m.world, ramps: [{ min: [1000, 1000], max: [1001, 1001.5], axis: 1, topAtMin: 0.5, topAtMax: 0.9, thick: 0.05 }] };
     await check('a ramp 1 km away (must be identical)', { worldB: far }, false);
