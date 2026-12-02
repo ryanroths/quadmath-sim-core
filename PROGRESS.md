@@ -8861,3 +8861,92 @@ The owner's go (2026-12-01): a ramp collider for QuadMath's Playground slides, b
 - **The ground brake** (0.55 v, within 15 mm of any surface) will hold ramp tops too once `clearanceWith` sees them. With the drag, it sets each bed's terminal speed, for example 1.8 m/s on a 15 degree run-out at friction 0.1, against 2.8 m/s without the brake. It is in the owner's notes for a decision.
 - **Betaflight's runaway-takeoff prevention** is on in the owner's diffs (the default) and has disarmed a replay here before (the delay grid). A re-arm while tilted and turning on a slide may meet it, as the real quad would.
 - **The page side** (the Playground session's to build) is in the owner's notes, `ramp-contract.md`: switch re-arm on a slide in Easy mode (today Easy arms only on the throttle after a 1 s hold), no stuck, turtle, crash or respawn prompts while sliding, and Tune's armed changes rebooting Betaflight mid-slide.
+
+## 2026-12-01 | Phase 2 | Ramps, R1: solid; a dead quad slides (not released)
+
+**The owner's brief for R1:** ramps solid, point contact, the push along the slope, each ramp's own friction. Designed to the slide disarm:
+- a dead Air65 placed anywhere on the open slide accelerates and never stalls, bends included;
+- a powered entry at 2 to 4 m/s at a shallow angle doesn't bounce off under v0.10.0's floor law.
+
+He also asked whether the replay can fail, and for the full replay before R1 is called done.
+
+### The replay can fail (checked before any geometry)
+
+- **R0's 88 "sessions" were the full replay, not a quick pass.** Each session configures once and flies its flights back to back: 199 for crash x4, 38 raw. That is 10,428 flights, against the plan's 8,800 runs.
+- **The 1-um control was weak on today's maps.** It raised one box's top, the first top the sweep aimed at.
+  - On the Depot, the House and the Bando that left the run identical, because no flight met that top.
+  - The control now moves, 1 um on all three axes, the first box a CONTACT event names (found by a run of the same flights). It differs at the tick of that touch on all 12 current maps, where the take-off was the first touch on each map tried.
+  - The 1-ulp mass differs at tick 1, and a ramp 1 km away stays identical: 36 of 36 controls as expected.
+
+### What R1 does
+
+- **Faces.** A footprint point (and quadmath's CG point) meets a ramp's six faces:
+  - the ends and sides, as a box's vertical faces;
+  - the sloped top and bottom.
+- **Ranks.** Each face has its depth and travel along its own normal, and the ranks are a box's: an exposed top the tick began on or above first.
+  - The top's plane is extended past the footprint, as a box top's is. So a point coming down into the next, flatter bed lands on its top, not its end.
+- **Answers.**
+  - The top answers as the floor does, along its normal: the law, the soft landing, and the crash speed.
+  - The ends and sides answer as walls, and the bottom as an underside.
+- **A top pushes the point straight up onto the plane.** plant.c takes the slope's normal for the row (`sc_world_point_normal`).
+  - Pushed out along the normal, the part of each tick's drop along the slope stayed. A quad held by friction on 8 degrees crept 1.4 mm/s down it: exactly g dt^2 sin 8 a tick.
+  - Box tops never showed this, because there the drop is straight into the face.
+- **Each ramp's own friction** (`sc_world_point_friction`) replaces floorFriction for a row on its top, blended upside down as the floor's is.
+- **Contacts:** flag 4 with 2, and CONTACT events carry the ramp's id. The clearance (brake, ground effect, airborne, the clearance query) reads the height over a slope, and the inside tests see ramps.
+- **Code:** in loops of their own beside the boxes', empty with no ramps. The search and the response are noinline functions (`rampsAt`, `rampRespond`).
+- **Not yet:**
+  - seams with other solids (R2);
+  - the ducts' side points, levels and edges (R3);
+  - the hull (R4);
+  - the speculative rows (R5).
+
+### The slide tests (`tests/node/ramp-slide.test.mjs`, run-all; crash x4, the law on)
+
+**The slide model:** a point on the slope with Coulomb friction, quadmath's 0.55 v ground brake and the air's drag: `a = g (sin t - mu cos t) - 0.55 v cos^2 t - (rho cdAFront / 2m) v^2`. It gives the air65.json 0.66 m level slide.
+
+| | Air65 | Fractal75 |
+|---|---|---|
+| A flat ramp against an equal box: 2 m/s slide | 0.6597 m both (0.00 mm apart), level | 0.6397 m both |
+| Placed at rest on 8 deg (under atan 0.2) | 0.19 mm in 3 s (the 0.2 mm settle; then still) | 0.19 mm |
+| Speed down 18 deg at 0.4 s, sim / model | 0.418 / 0.418 | 0.415 / 0.417 |
+| Speed down 30 deg at 0.4 s | 1.138 / 1.145 (-0.7 %) | 1.128 / 1.136 |
+| **The open slide** (34-30-25-21-15 deg, 6.3 m), friction 0.2 (the airframe's): from the top, exit speed and time, sim / model | **1.31 / 1.37 m/s (-3.8 %)**, 3.55 / 3.39 s | 1.09 / 1.17 m/s (about -7 %) |
+| The same, the slide's own friction 0.1 | **2.13 / 2.17 m/s (-2.0 %)**, 2.84 / 2.79 s | 1.88 / 1.93 m/s (-2.6 %) |
+| Placed dead every 0.1 m and across each bend (65 spots), at 0.2 and 0.1 | accelerates at all 65 (least gain from 0.15 to 0.4 s: 0.137 m/s at 0.2, just past the 15 deg bend); never stalls; all leave the end; no crash | the same (least 0.133) |
+| Powered entry, armed at idle, onto the 30 deg bed at 2, 3, 4 m/s, 0-9 deg into it (up to 0.63 m/s in, under the law's 0.76 cutoff) | no hop (0.00 mm), nothing off the slope | the same |
+| 4 m/s at 20 deg into it (1.37 m/s): the law's bounce, so the hop measure is not blind | 17.8 mm hop, 0.516 m/s off against the law's 0.569 | 20.3 mm, 0.523 |
+
+The sim runs a few percent under the point model. It has four rims, its rotation, and a 1-2 % loss at each bend that the model leaves out.
+
+### The full replay (R1's gate)
+
+- **Base:** `contact/v010-bounce` f11aac1 (wasm 41475267). **Candidate:** R1 (wasm 8308c8a0, built four times on the WSL toolchain, byte-identical each time).
+- **88 of 88 sessions identical every tick** on the same 22 worlds and 10,428 flights as R0 (7.7 min).
+- **Controls:** the 1-ulp mass differs at tick 1; the first box touched, moved 1 um, differs at that touch (tick 2,169); a ramp 1 km away is identical.
+- The Playground-with-ramps control is now information, not a check. Its flights meet no ramp, so it stays identical.
+
+### The cost on a map with no ramps
+
+The Depot (1,543 boxes), Air65, the median of 16 alternating rounds:
+
+| Build | At rest on the floor | Open air |
+|---|---|---|
+| Base | 35.0 us a tick | 19.5 us |
+| R1, ramp code inside `resolvePoint`'s pass loop | +2.0 % | +3.6 % |
+| R1, ramp search and response in noinline functions (as committed) | **+1.6 %** | **+2.9 %** |
+| R1 with `resolvePoint` as before (to locate the cost) | +1.0 % | +0.8 % |
+| A/A, one build against itself | 0.2 % | 0.2 % |
+
+- With no ramps, none of the ramp code runs. The cost is how the boxes' loops compile beside it: `__builtin_expect`, and moving the declarations, changed nothing (the same wasm).
+- It is inside the plan's 3 % bar.
+
+### run-all (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`)
+
+- **First:** run-all.mjs did not parse. The landing test's label, from 320267f on `contact/v010-bounce`, had apostrophes in a single-quoted string, so the whole file stopped with a SyntaxError and nothing ran. Fixed here in f45b8b9; the same fix is due on `contact/v010-bounce`.
+- **Then: 28 of 29 passed, 2 skipped as marked** (#5's slot wedge, and the wall hits' starting targets). 0 headless browsers were left after it.
+  - **The one failure, B2 "vendor untouched",** was this new worktree's: no `vendor/betaflight` submodule was checked out, so `git -C vendor/betaflight status` reported the worktree's own uncommitted file.
+  - The submodule was checked out from the main checkout's copy (77d01ba, local), and `tests/gate-arm-motor.mjs` re-run alone: PASS.
+- The new ramp tests are in it: world-ramp 0.6 s and ramp-slide 48 s.
+- **Not run:**
+  - **B1, the byte-exact builds** (`--quick`; emsdk is in WSL). R1's wasm was built four times on the WSL toolchain, identical each time.
+  - The browser A/B (the owner: later).
