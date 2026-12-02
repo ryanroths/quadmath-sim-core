@@ -39,6 +39,7 @@ const TESTS = [
   ['M4 plant and world API: contact, triggers, pose, pack, argument checks', 'tests/node/plant-world.test.mjs'],
   ['v0.10.0 ramps: the world takes and checks them, WORLD_KEYS, unknown keys refused; solid (R1)', 'tests/node/world-ramp.test.mjs'],
   ['v0.10.0 ramps (R1, owner 2026-12-01, slide disarms): a flat ramp is a box; holds below atan(mu), starts above it as the slide model; placed dead every 0.1 m down the open slide (bends included) it accelerates, never stalls, exits within 15 % of the model; shallow powered entries 2-4 m/s do not bounce, the law bounces a steep one; contact flag 4 and the ramp id', 'tests/node/ramp-slide.test.mjs'],
+  ['v0.10.0 ramps (R2): seams; up the slide onto the deck at 70 % of the model or more; oblique tube wall hits at the joints never reverse and lose no more than the wall friction (and the bend) can take; down the tube centred and grazing a wall, within 15 % of the model', 'tests/node/ramp-seams.test.mjs'],
   ['M4 world: quad wedged in a slot comes to rest (round 3 high)', 'tests/node/world-slot-wedge.test.mjs', [],
     { skip: 'known failing, issue #5 https://github.com/ryanroths/quadmath-sim-core/issues/5' }],
   ['M4 bench hover and turtle flips from a blackbox log (tools/hover-from-log.mjs, synthetic frames)', 'tests/node/hover-from-log.test.mjs'],

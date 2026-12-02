@@ -511,9 +511,16 @@ static bool rampNear(const scRamp_t *r, const double w[3])
 // by plant.c for that point's row (sc_world_point_friction).
 static double pointFriction = -1;
 
-// And when the last point's response was a ramp's, that face's normal (world
-// units): plant.c's row takes it as the contact normal, since a ramp top's
-// push (straight up onto the slope, below) is not along it.
+// And when a ramp answered the last point, the contact normal (world units)
+// for plant.c's row, since a ramp top's push (straight up onto the slope,
+// below) is not along its normal: the faces' normals that answered it (the
+// floor's, the boxes' and the ramps'), each weighted by how deep the point
+// was through it. Given the last face's alone (a tube's floor and then its
+// wall in one tick: the wall's, horizontal) the row missed the floor's
+// friction and kept the world's 0.85 scrub along the surface every tick; given
+// the push's (mostly the top's, straight up) the row took the rim's speed down
+// the slope as an impact on a level floor (17 rad/s, 0.24 m/s lost, at a wall
+// joint). A point no ramp answered keeps the push's, as before.
 static bool pointHasNormal;
 static double pointNormal[3];
 
@@ -524,12 +531,14 @@ double sc_world_point_friction(void)
 
 bool sc_world_point_normal(double n[3])
 {
-    if (!pointHasNormal) {
+    const double len = sqrt(pointNormal[0] * pointNormal[0] + pointNormal[1] * pointNormal[1]
+                            + pointNormal[2] * pointNormal[2]);
+    if (!pointHasNormal || !(len > 0)) {
         return false;
     }
-    n[0] = -pointNormal[2];
-    n[1] = -pointNormal[0];
-    n[2] = pointNormal[1];
+    n[0] = -pointNormal[2] / len;
+    n[1] = -pointNormal[0] / len;
+    n[2] = pointNormal[1] / len;
     return true;
 }
 
@@ -752,7 +761,8 @@ static bool insideAnother(int skip, const double p[3])
             return true;
         }
     }
-    return false;
+    // And any ramp (R2): a box face against a ramp is a seam, as against a box.
+    return rampCount > 0 && insideRamp(-1, p);
 }
 
 // A sample along a face kept on the face's own rectangle: beyond its edge it
@@ -883,6 +893,11 @@ static bool crossedInOpen(const double start[3], const double end[3], int ax, in
             return false;
         }
     }
+    for (int i = 0; i < rampCount; i++) {
+        if (rampContains(&ramps[i], q)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -936,7 +951,154 @@ static void rampTouch(const scRamp_t *r, int f, double into, bool crashed, bool 
     touchKey(1, side, plane, r->k, r->k == 0 ? -1 : r->sax, r->id, into, crashed, upgrade);
 }
 
-    // Ramps (R1): a footprint point or quadmath's CG point, not yet a
+    // Seams (R2): a ramp's face the solid continues past (another box or ramp
+// just beyond it on all four sides of the point) is an inner face, ranked
+// after the surfaces and never touched, as a box's is (covered, crossedInside
+// and crossedInOpen, above, for any face plane). The tube's walls stand on its
+// floor and under its roof, a wall's end meets the next wall's at a joint, a
+// lip stands beside the bed, the bed's top end meets the deck: each is a seam,
+// and a duct's side point (R3) must not catch on one.
+
+// A ramp face's two directions along it (unit, world units): an end's or a
+// side's, the horizontal axis along it and the vertical; the top's and the
+// bottom's, the cross axis and the slope's direction.
+static void rampTangents(const scRamp_t *r, int f, double t0[3], double t1[3])
+{
+    const int sax = r->sax, cx = 2 - sax;
+    for (int a = 0; a < 3; a++) {
+        t0[a] = t1[a] = 0;
+    }
+    if (f < 4) {
+        t0[f < 2 ? cx : sax] = 1;
+        t1[1] = 1;
+        return;
+    }
+    t0[cx] = 1;
+    t1[sax] = r->n[1];
+    t1[1] = r->k * r->n[1];
+}
+
+// A sample PAST_WU out past face f from base (a point on the face's plane),
+// offset along the face by o0 and o1 and kept on the face: within the
+// footprint, and for an end or a side between the bottom and the top there.
+static void rampPast(const scRamp_t *r, int f, const double base[3], double o0, double o1, double q[3])
+{
+    double n[3], t0[3], t1[3];
+    rampNormal(r, f, n);
+    rampTangents(r, f, t0, t1);
+    for (int a = 0; a < 3; a++) {
+        q[a] = base[a] + t0[a] * o0 + t1[a] * o1;
+    }
+    for (int a = 0; a < 3; a += 2) {
+        if (f < 4 && a == rampFaceAx(r, f)) {
+            continue;                   // the face's own axis: on its plane
+        }
+        const double lo = r->min[a] + PAST_WU, hi = r->max[a] - PAST_WU;
+        q[a] = lo > hi ? (r->min[a] + r->max[a]) / 2 : q[a] < lo ? lo : q[a] > hi ? hi : q[a];
+    }
+    const double top = rampTopAt(r, q);
+    if (f < 4) {
+        const double lo = top - r->thick + PAST_WU, hi = top - PAST_WU;
+        q[1] = lo > hi ? top - r->thick / 2 : q[1] < lo ? lo : q[1] > hi ? hi : q[1];
+    } else {
+        q[1] = f == 4 ? top : top - r->thick;
+    }
+    for (int a = 0; a < 3; a++) {
+        q[a] += n[a] * PAST_WU;
+    }
+}
+
+// Whether the solid continues past ramp ri's face f by point cp: four samples
+// PAST_WU beyond it, offset diagonally along it, all inside another box or
+// ramp (a ramp's own face is never beyond itself).
+static bool rampCovered(int ri, int f, const double cp[3])
+{
+    const scRamp_t *r = &ramps[ri];
+    double n[3], base[3], q[3];
+    rampNormal(r, f, n);
+    const double d = rampDepth(r, f, cp);
+    for (int a = 0; a < 3; a++) {
+        base[a] = cp[a] + n[a] * d;
+    }
+    for (int s0 = -1; s0 <= 1; s0 += 2) {
+        for (int s1 = -1; s1 <= 1; s1 += 2) {
+            rampPast(r, f, base, s0 * PAST_WU, s1 * PAST_WU, q);
+            if (!insideAnother(-1, q)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// crossedInside for a ramp's face: the point crossed it this tick (from on or
+// outside to inside) where four points PAST_WU outside it, offset diagonally
+// along it, are all inside other solids, or the four PAST_WU inside it are in
+// no solid, this ramp included.
+static bool rampCrossedInside(int ri, int f, const double start[3], const double end[3])
+{
+    const scRamp_t *r = &ramps[ri];
+    const double dS = rampDepth(r, f, start), dE = rampDepth(r, f, end);
+    if (!(dS <= 0 && dE > 0)) {
+        return false;
+    }
+    const double s = dS / (dS - dE);
+    double n[3], t0[3], t1[3], x[3];
+    rampNormal(r, f, n);
+    rampTangents(r, f, t0, t1);
+    for (int a = 0; a < 3; a++) {
+        x[a] = start[a] + s * (end[a] - start[a]);
+    }
+    bool inside = true, open = true;
+    for (int s0 = -1; s0 <= 1; s0 += 2) {
+        for (int s1 = -1; s1 <= 1; s1 += 2) {
+            double q[3];
+            for (int a = 0; a < 3; a++) {
+                q[a] = x[a] + (t0[a] * s0 + t1[a] * s1 + n[a]) * PAST_WU;
+            }
+            inside = inside && insideAnother(-1, q);
+            for (int a = 0; a < 3; a++) {
+                q[a] -= 2 * n[a] * PAST_WU;
+            }
+            open = open && !insideAnother(-1, q);
+        }
+    }
+    return inside || open;
+}
+
+// crossedInOpen for a ramp's face: just inside its plane where the path met
+// it (clamped to the tick) is in no box or ramp.
+static bool rampCrossedInOpen(int ri, int f, const double start[3], const double end[3])
+{
+    const scRamp_t *r = &ramps[ri];
+    const double dS = rampDepth(r, f, start), dE = rampDepth(r, f, end);
+    if (dS == dE) {
+        return false;
+    }
+    const double s = fmin(1, fmax(0, dS / (dS - dE)));
+    double n[3], q[3];
+    rampNormal(r, f, n);
+    for (int a = 0; a < 3; a++) {
+        q[a] = start[a] + s * (end[a] - start[a]);
+    }
+    const double d = rampDepth(r, f, q);
+    for (int a = 0; a < 3; a++) {
+        q[a] += n[a] * (d - PAST_WU);
+    }
+    for (int j = 0; j < boxCount; j++) {
+        if (contains(&boxes[j], q)) {
+            return false;
+        }
+    }
+    for (int i = 0; i < rampCount; i++) {
+        if (rampContains(&ramps[i], q)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Ramps (R1): a footprint point or quadmath's CG point, not yet a
     // duct's side point (R3). The rules are a box's, by the same ranks
     // (an exposed top the tick began on or above first, then a surface,
     // then a face of a ramp the tick began deep inside), with each face's
@@ -974,14 +1136,18 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
             }
         }
         bool outside = false;
-        int touchF = -1, faceF = -1, faceRank = 4;
+        int touchF = -1, faceF = -1, faceRank = 4, onInner = 0;
         double faceDepth = INFINITY;
         for (int f = 0; f < 6; f++) {
             const int ax = rampFaceAx(r, f), side = rampFaceSide(f);
             const double depth = rampDepth(r, f, cp);
             if (depth <= FACE_EPS) {
+                if (rampCovered(ri, f, cp)) {
+                    onInner |= 1 << f;  // an inner face (a seam) it lies on: never chosen
+                    continue;
+                }
                 if (depth < 0) {
-                    outside = true;
+                    outside = true;     // outside one of its surfaces: not at this ramp
                     break;
                 }
                 if (touchF < 0 && (faceMask & FACE_BIT(ax, side))) {
@@ -994,22 +1160,37 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
             }
             double n[3];
             rampNormal(r, f, n);
+            // A tick that began on or above an exposed top lands on it:
+            // nothing stands on it over the point, and it is no seam.
             bool top = false;
             if (f == 4 && rampDepth(r, 4, start) <= ON_FACE_WU) {
                 double above[3];
                 for (int a = 0; a < 3; a++) {
                     above[a] = cp[a] + n[a] * (depth + PAST_WU);
                 }
-                top = !insideAnother(-1, above) && !insideRamp(ri, above);
+                top = !insideAnother(-1, above) && !rampCovered(ri, 4, cp);
             }
-            if (!began && !top) {
+            bool inner = false, crossedIn = false;
+            if (began) {
+                if (rampCovered(ri, f, cp)) {
+                    continue;
+                }
+            } else if (!top) {
                 const double travel = (start[0] - tickPos[0]) * n[0] + (start[1] - tickPos[1]) * n[1]
                                       + (start[2] - tickPos[2]) * n[2];
                 if (depth > fmax(0, travel) + ON_FACE_WU) {
                     continue;           // farther than the point came in this tick
                 }
+                inner = rampCovered(ri, f, cp);
+                // Footprint points only, as a box's: a seam it did not come
+                // through, or met in the open, is no way in.
+                if (!pad && inner
+                    && (depth > fmax(0, travel) + FACE_EPS || rampCrossedInOpen(ri, f, start, tickPos))) {
+                    continue;
+                }
+                crossedIn = !pad && inner && rampCrossedInside(ri, f, start, tickPos);
             }
-            const int rank = top ? 0 : 1;
+            const int rank = top ? 0 : !inner ? 1 : crossedIn ? 3 : 2;
             if (rank < faceRank || (rank == faceRank && depth < faceDepth)) {
                 faceF = f;
                 faceDepth = depth;
@@ -1018,6 +1199,24 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
         }
         if (outside) {
             continue;
+        }
+        if (onInner & (onInner - 1)) {
+            // On inner faces of two or more: an edge of this ramp. If the solid
+            // does not continue diagonally past it, the point is in the open
+            // at a concave corner, not at this ramp.
+            double q[3] = { cp[0], cp[1], cp[2] };
+            for (int f = 0; f < 6; f++) {
+                if (onInner & (1 << f)) {
+                    double n[3];
+                    rampNormal(r, f, n);
+                    for (int a = 0; a < 3; a++) {
+                        q[a] += n[a] * PAST_WU;
+                    }
+                }
+            }
+            if (!insideAnother(-1, q)) {
+                continue;
+            }
         }
         if (touchF >= 0) {
             flags |= 2 | 4;
@@ -1068,7 +1267,9 @@ static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, d
         }
     }
     pointHasNormal = true;
-    memcpy(pointNormal, n, sizeof(pointNormal));
+    for (int a = 0; a < 3; a++) {
+        pointNormal[a] += n[a] * fmax(depth, 1e-9);
+    }
     const double into = fmax(0, -vdot(cv, n));
     const bool top = f == 4;
     bool crashed = false;
@@ -1118,8 +1319,10 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
     bool floorHit = false, wallHit = false, otherHit = false;
     pointFriction = -1;
     pointHasNormal = false;
+    pointNormal[0] = pointNormal[1] = pointNormal[2] = 0;
     if (cp[1] < floorY && (faceMask & FACE_BIT(1, 1))) {
         const double impact = -cv[1];
+        pointNormal[1] += floorY - cp[1];       // the floor's up, by the depth (read only if a ramp answers too)
         cp[1] = floorY;
         floorHit = true;
         if (impact > softLandingWU()) {
@@ -1463,6 +1666,7 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
             break;
         }
         flags |= 2;
+        pointNormal[bestAxis] += bestSide * bestDepth;      // (read only if a ramp answers this point too)
         const scBox_t *b = &boxes[bestBox];
         double n[3] = { 0, 0, 0 };
         n[bestAxis] = bestSide;
@@ -2444,10 +2648,7 @@ bool sc_world_inside(const double pos[3])
 {
     double cp[3];
     mod2world(pos, cp);
-    if (insideAnother(-1, cp)) {
-        return true;
-    }
-    return rampCount > 0 && insideRamp(-1, cp);
+    return insideAnother(-1, cp);
 }
 
 bool sc_world_point_in(const double pos[3])
