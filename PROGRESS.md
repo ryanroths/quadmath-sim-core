@@ -8953,3 +8953,62 @@ The Depot (1,543 boxes), Air65, the median of 16 alternating rounds:
 - **Not run:**
   - **B1, the byte-exact builds** (`--quick`; emsdk is in WSL). R1's wasm was built four times on the WSL toolchain, identical each time.
   - The browser A/B (the owner: later).
+
+## 2026-12-01 | Phase 2 | Ramps, R2: seams (not released)
+
+The owner's go for R2 came with the R1 report (all four checks green). The Playground fixture is layout 62ec3c696c83 (the owner's rule: regenerate from layout.json before testing, and name the version).
+
+### What R2 does
+
+Where a ramp meets another ramp or a box, the face the solid continues past is an inner face (a seam), as a box's is: ranked after the surfaces, never touched, and no way in for a point that did not come through it.
+- **Box faces against a ramp:** `insideAnother` sees ramps, so `covered`, `crossedInside`, the exposed-top test and the concave-corner test do too. `crossedInOpen`'s solid test does as well.
+- **A ramp's faces:**
+  - `rampCovered` takes four samples past the face, offset along its two directions (for a sloped face, across it and along the slope) and kept on the face.
+  - `rampCrossedInside` and `rampCrossedInOpen` do the same for any face plane.
+  - `rampsAt` ranks a top it began on or above, then a surface, then an inner face, then one crossed inside the solid. It applies the box rules: an inner face is never its way in unless it came through it this tick and not in the open, a seam it lies on is never touched, and on two inner faces at once it is in the open unless the solid continues diagonally.
+- **The Playground's seams:**
+  - the tube's walls on its floor and under its roof;
+  - each wall's end against the next at a joint;
+  - the lips beside the bed;
+  - the top bed's end against the tower's 3.1 m deck, and the trough's against the 4.6 m deck.
+
+### Found on the way (R1's)
+
+- **A rim answered by two faces in one tick** (the tube's floor, then its wall) took a wrong contact normal for its row:
+  - **The last face's** (the wall's, horizontal): the row missed the floor's friction and kept the world's 0.85 scrub along the surface every tick, up to 0.76 m/s more lost in a wall hit than the wall's friction can take.
+  - **The push's** (mostly the top's, which is straight up): the rim's speed down the slope was taken as an impact on a level floor, giving a 17 rad/s spike and 0.24 m/s lost crossing a wall joint.
+- **Fix:** when a ramp answers a point, the row's normal is the faces' normals that answered it (the floor's, the boxes' and the ramps'), each weighted by its depth. A point no ramp answers keeps the push's direction as before.
+
+### The seam tests (`tests/node/ramp-seams.test.mjs`, run-all; crash x4, motors off)
+
+| | Air65 | Fractal75 |
+|---|---|---|
+| Up the slide's top bed onto the 3.1 m deck from 2.5 m/s (R1: 0.53, the deck's face behind the bed's end was a wall) | on the deck at **1.57 m/s**, the model's crest 1.74 | 1.48 / 1.72 |
+| Oblique hits on a tube wall at its joints (both are bends) and 0.75 m up the segment: 1-3 m/s down, 0.3-0.6 into the wall, 48 + 48 | never reverses; worst 0.08 m/s inside the wall-friction bound (with 0.3 for the rims' turn, and at a joint the bend's own cost, measured with no wall) | 0.22 inside |
+| The same joint crossing with no wall hit, at the wall, 2 mm off it, and centred | the same at all three (the bend: 0.02-0.09 m/s); before the normal fix, at the wall 0.10-0.17 more | |
+| Down the tube from rest in the trough, centred and grazing the east wall | leaves the tray at **1.26 m/s** (the model 1.28), 1.23 grazing | 1.10 (1.12), 1.09 |
+
+- **Information:** a joint hit is up to 0.29 m/s slower than its twin up the segment. The bend under the joint accounts for some, and which rim meets the wall first (so whether the quad yaws into the next piece) for the rest: one hit 4 mm past a joint was 0.29, its neighbours 0.01-0.11.
+- **The slide tests (ramp-slide) are unchanged:** the open slide's numbers are identical.
+- **Not R2's: climbing onto a deck still meets the hull.** The deck's edge, level with the ramp's top end, is the only edge the hull sees (ramps aren't in it until R4): it lifted the quad off the slope onto the edge and hit it at 1.44 m/s (R1). The seams take most of the loss away (0.53 to 1.57 m/s); R4 is the rest.
+
+### The full replay and the cost
+
+- **The replay on the final R2** (wasm 7aa6cd27): 88 of 88 sessions identical every tick on the 22 worlds. The 1-ulp mass and the 1 um move of the first box touched each differ; a ramp 1 km away is identical.
+- **The cost on the Depot (1,543 boxes, no ramps)**, Air65, the median of 16 alternating rounds on a quiet machine (an A/A of one build: under 0.5 %):
+
+| Build | At rest on the floor | Open air | At rest on a box top |
+|---|---|---|---|
+| R1 | +1.6 % | +2.9 % | |
+| R2 with the ramps in `insideAnother`'s body | +3.5 % | +6.1 % | |
+| R2 as committed (`insideAnother` the boxes' alone; the seams' tests call `insideSolid`; `sc_world_inside` takes the ramps first) | **+2.8 %** | **+4.4 %** | **+2.1 %** |
+| R2 with no ramp in any seam test (not a build: it loses R2's box seams; to place the cost) | +0.0 % | +0.6 % | |
+
+- **Open air is over the plan's 3 % bar.** It is about 0.9 us a 1 ms tick: how `resolvePoint` and its callers compile with the seams' ramp tests beside them, though none of it runs with no ramps.
+- **The fix would be a choice for the owner:** a `resolvePoint` for worlds with ramps, and the one before for worlds without (old maps at the base's speed, the box rules written twice).
+
+### run-all
+
+`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`: **all 30 passed, 2 skipped as marked** (#5's slot wedge, the wall hits' starting targets). That includes the new ramp-seams test and the vendor check (the submodule is in place), and 0 headless browsers were left after it.
+
+**Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic, the same wasm each time); the browser A/B (the owner: later).
