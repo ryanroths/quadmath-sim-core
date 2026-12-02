@@ -9038,6 +9038,8 @@ The owner's go for R3 came with the cost decision: `resolvePoint` stays one func
 
 ### Not built: level points against a ramp's top (R3c), a deviation from the plan
 
+**Withdrawn: R3c is built, and this reasoning was wrong.** See "Ramps, R3 part 3".
+
 The plan had a ramp's top and bottom join the level points (a rim's point just above a box's top, against a wall the top stands at: a table against a wall). Measured first:
 - **At the Playground's T-joins** (both tube walls on floor2, two bed/lip joins), 180 poses (rolled -25 to 25 degrees, pitched -12 to 12, yawed 0 to 45, 0.4 m/s into the wall): at most 0.00 mm. Rising into the roof's corner with a wall, 45 poses: 0.00 mm.
 - **A check on those:** they met the wall in the air, so they could not show the miss. Re-posed with the wall-side rim's wall-ward point on the floor's plane, 0.2 mm off the face, 1 m/s into the wall, 128 poses: that condition held in only one pose, at 0.00 mm.
@@ -9130,7 +9132,7 @@ That is 139,200 ticks with both quads.
 ### Not done in R3 (plan section 7 D)
 
 - **The powered climb up the bore** from the mouth, scripted on sim time. It needs the flight scripting the trick test (R6) builds.
-- **Level points against a ramp's top (R3c):** not built, as part 1 says, with the layout checked for the one join that would need them.
+- **Level points against a ramp's top (R3c):** not built, as part 1 says, with the layout checked for the one join that would need them. **Withdrawn:** built in part 3.
 
 ## 2026-12-02 | Phase 2 | Ramps, R3 part 3: level points against a ramp's top and bottom (R3c); part 1's claim withdrawn (not released)
 
@@ -9172,10 +9174,16 @@ Each pose leans the quad into a ramp wall standing at a ramp table, at a hover's
 
 - **The tube's way catches a sign slip** in the plane's x term (a mutation): it alone fails (1.95, 1.91).
 - **The Fractal75 (information):** **14.8 to 16.1 mm** past the face before R3c, 0.00 after.
+  - After R3c it stays on the wall only 120 to 426 ms (its wall-ward point buried 44 to 146 ms), against about 1 s before.
+  - Its box twin (the flat case as boxes) does the same: 120 to 426 ms. So the short stay is how a box holds it, and R3c is not pushing it off.
 
 **Not separated:** a ramp's bottom. A top rim under a deck at a wall did not miss in any build, before R3c or after, as boxes or as ramps. The poses tried were M4's slab and deck presses leaned 0.2 to 0.8 rad, and the wall side up 0.2 to 0.6 rad at 0.3 and 1 m/s in. The bottoms stay, as a box's do.
 
-**Unchanged:** ramp-sides sections 1, 2 and 4, ramp-slide, ramp-seams and world-ramp.
+**Unchanged:** ramp-sides sections 1, 2 and 4, ramp-slide, ramp-seams and world-ramp. Every number they print is the same as on part 2's build (run-all logs compared line by line).
+
+**The tube's exit, 1.26 m/s at R2 and 1.25 since part 1** (ramp-seams, Air65 centred): the change is 2.4 mm/s (1.2555 to 1.2531), and it crossed a rounding boundary.
+- **Where:** a tick-by-tick comparison of R2 and part 1 first differs at tick 5224, at the mouth (x -2.00). There part 1 reports a CONTACT on the tray: a duct's side meets the tray's open end as the quad tips off it, as a box's end would.
+- **Not a snag:** it is after the slowest point (0.8852 m/s on both), and grazing the wall loses the same (1.2301 to 1.2279).
 
 ### The caps at the ramps (plan section 7 D)
 

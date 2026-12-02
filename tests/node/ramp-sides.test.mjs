@@ -9,7 +9,8 @@
 // level rim has none.
 //
 // Measured against the duct's real circles (32 points round each rim), the
-// Playground fixture (its layout printed), crash x4, motors off:
+// Playground fixture (its layout printed), crash x4, motors off (section 3:
+// its own worlds, at a hover's duty):
 //   - rising into the tube's 28 degree roof at 0.5, 1 and 2 m/s, the top
 //     rims' deepest point 5 mm under it: level, pitched 15 degrees nose-down
 //     or up of the roof, and rolled 30 degrees across the tube (level, and
@@ -36,7 +37,8 @@
 //     above the ramp's top, furthest toward the wall, is a side point (R3c,
 //     as a box top's level points; without them 1.0 mm flat and 1.9 mm on
 //     the slope, the Fractal75 15 to 16 mm; taking the top as level at the
-//     quad, 1.7 mm on the slope). The Fractal75's numbers are information.
+//     quad, 1.7 mm on the slope). The Fractal75's numbers are information:
+//     it stays on the wall only 120 to 430 ms there, as its box twin does.
 //     A ramp's bottom is a level too (a top rim under a deck at a wall), as
 //     a box's; no pose tried separates it (none missed before R3c);
 //   - driven diagonally into a ramp's vertical corner at 1 m/s (a lip's low
