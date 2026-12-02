@@ -228,6 +228,7 @@ class Pair {
     this.flight = 'setup';
     this.boxTouch = false;
     this.firstBox = null;           // the first box a CONTACT event names (the world's ids: the box's index by default)
+    this.flights = 0;               // flights flown (each from its own pose or script)
     this.crashes = 0;
     this.ch = [1500, 1500, 1500, 1000, 1000, 1000, 1000, 1000];
     this.faulted = false;
@@ -293,6 +294,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
     for (const t of targets) {
       for (const s of speeds) {
         p.flight = `${t.cls} box ${t.box} ${s} m/s ${p.ch[4] > 1500 ? 'armed' : 'off'}`;
+        p.flights++;
         const vel = t.n.map((v, a) => (-v + t.tan[a]) * s);
         p.boxTouch = false;
         p.pose({ pos: t.pose, quat: t.quat, vel });
@@ -317,6 +319,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
   const armed = p.a.fc.armed;
   // Armed: take-off, flips, a landing (bitident's flight).
   p.flight = 'take-off flips land';
+  p.flights++;
   for (const [ms, r, pi, y, t] of [[800, 1500, 1500, 1500, 1600], [300, 2000, 1500, 1500, 1500], [300, 1500, 2000, 1500, 1500],
     [300, 1500, 1500, 2000, 1500], [1500, 1500, 1600, 1500, 1350], [2500, 1500, 1500, 1500, 1000]]) {
     p.ch[0] = r; p.ch[1] = pi; p.ch[2] = y; p.ch[3] = t;
@@ -339,6 +342,7 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
     ['inverted slide 2 m/s', { pos: [sx, sy, 0.06], quat: qAxis([1, 0, 0], 180 * D), vel: [2, 0, 0] }, 2000],
   ]) {
     p.flight = name;
+    p.flights++;
     p.pose(pose);
     p.run(ms);
   }
@@ -346,16 +350,17 @@ async function session({ label, world, worldB = world, quad, crash4, targets, sp
   let restTouched = null;
   if (rest && full) {
     p.flight = 'slide off a box top';
+    p.flights++;
     p.boxTouch = false;
     p.pose({ pos: rest.pose, vel: rest.vel });
     p.run(2000);
     restTouched = p.boxTouch;
   }
-  return { first: p.first, ticks: p.tick, armed, armedSweep, cov, crashes: p.crashes, faulted: p.faulted, restTouched, firstBox: p.firstBox };
+  return { first: p.first, ticks: p.tick, flights: p.flights, armed, armedSweep, cov, crashes: p.crashes, faulted: p.faulted, restTouched, firstBox: p.firstBox };
 }
 
 // ---- the replay
-let bad = 0, runs = 0;
+let bad = 0, runs = 0, flights = 0, sweepFlights = 0;
 const coverage = [];
 const t0 = Date.now();
 for (const m of maps) {
@@ -369,6 +374,8 @@ for (const m of maps) {
       const label = `${m.name} ${quad[0]} ${crash4 ? 'crash x4' : 'raw'}`;
       const r = await session({ label, world: m.world, quad, crash4, targets: full ? targets : targets.slice(0, 16), spot, rest, full });
       runs++;
+      flights += r.flights;
+      sweepFlights += CLASSES.reduce((n, k) => n + r.cov[k].flown, 0);
       if (r.first) bad++;
       const touched = CLASSES.map((k) => `${k} ${r.cov[k].touched}/${r.cov[k].flown}`).join(', ');
       console.log(`${label.padEnd(36)} ${String(r.ticks).padStart(7)} ticks ${r.first ? `DIFFERS at tick ${r.first.tick} (${r.first.what}, ${r.first.flight})` : 'identical'}`
@@ -377,7 +384,7 @@ for (const m of maps) {
     }
   }
 }
-console.log(`\n${runs - bad} of ${runs} sessions identical every tick (${((Date.now() - t0) / 60000).toFixed(1)} min)`);
+console.log(`\n${runs - bad} of ${runs} sessions identical every tick: ${flights} flights, ${sweepFlights} of them the seeded box sweep, on ${maps.length} worlds (${((Date.now() - t0) / 60000).toFixed(1)} min)`);
 
 // ---- the controls
 let controlsBad = 0;
