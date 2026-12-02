@@ -266,6 +266,8 @@ static int nearList[SC_WORLD_BOX_CAP];
 static int nearCount;
 static int nearSolids[SC_WORLD_BOX_CAP];  // the solids those pieces make up, in order of position
 static int nearSolidCount;
+static int nearRamps[SC_WORLD_RAMP_CAP];  // and the ramps near the quad (R3: the ducts' side points meet them)
+static int nearRampCount;
 
 // The solids the boxes make up (buildSolids, below).
 static scBox_t solids[SC_WORLD_BOX_CAP];
@@ -1122,20 +1124,84 @@ static bool rampCrossedInOpen(int ri, int f, const double start[3], const double
 typedef struct {
     int ramp, face, rank;
     double depth;
+    double reach;                   // a duct's side point: how far out it may go this tick (else INFINITY)
 } scRampBest_t;
 
 static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const double cv[3], const double start[3],
                                                   const double tickPos[3], int faceMask, bool pad, bool forceBegan,
-                                                  scRampBest_t *best, bool *anyNear)
+                                                  bool nearOnly, scRampBest_t *best, bool *anyNear)
 {
     uint32_t flags = 0;
     best->ramp = -1;
-    for (int ri = 0; ri < rampCount; ri++) {
+    const int walk = nearOnly ? nearRampCount : rampCount;
+    for (int at = 0; at < walk; at++) {
+        const int ri = nearOnly ? nearRamps[at] : at;
         const scRamp_t *r = &ramps[ri];
         if (!rampNear(r, cp)) {
             continue;
         }
         *anyNear = true;
+        if ((faceMask & ALL_FACES) != ALL_FACES) {
+            // A duct's side point (R3), as against a box: the ramp's surface
+            // of least penetration, if that is one of its face kinds and no
+            // deeper than the side reach past what it came in this tick;
+            // seams (inner faces, a hair past one included) are not surfaces;
+            // out by what came in this tick and SIDE_CREEP_WU of what was
+            // there before. Its kinds are the walls' (an end or a side) and
+            // the undersides' (the sloped bottom), never a top (the rims').
+            const bool edge = (faceMask & SC_WORLD_EDGE_FLAG) != 0;
+            int least = -1;
+            double leastD = INFINITY;
+            bool out = false;
+            for (int f = 0; f < 6 && !out; f++) {
+                const int ax = rampFaceAx(r, f), side = rampFaceSide(f);
+                const double depth = rampDepth(r, f, cp);
+                if (depth <= FACE_EPS && rampCovered(ri, f, cp)) {
+                    continue;
+                }
+                const bool ignored = edge && ax != 1 && !(faceMask & FACE_BIT(ax, side));
+                if (depth < (ignored ? -FACE_EPS : 0)) {
+                    out = true;
+                    break;
+                }
+                if (ignored) {
+                    continue;
+                }
+                if (depth < leastD && !rampCovered(ri, f, cp)) {
+                    leastD = depth;
+                    least = f;
+                }
+            }
+            if (out || least < 0 || !(faceMask & FACE_BIT(rampFaceAx(r, least), rampFaceSide(least)))) {
+                continue;
+            }
+            double n[3];
+            rampNormal(r, least, n);
+            const double travel = (start[0] - tickPos[0]) * n[0] + (start[1] - tickPos[1]) * n[1]
+                                  + (start[2] - tickPos[2]) * n[2];
+            if (leastD > fmax(0, travel) + sideReachWU) {
+                continue;
+            }
+            const double already = fmax(0, (cp[0] - tickPos[0]) * n[0] + (cp[1] - tickPos[1]) * n[1]
+                                               + (cp[2] - tickPos[2]) * n[2]);
+            const double reachOut = fmax(0, travel) + ON_FACE_WU + SIDE_CREEP_WU - already;
+            if (!(reachOut > 0)) {
+                continue;
+            }
+            if (leastD <= FACE_EPS) {
+                flags |= 2 | 4;
+                rampTouch(r, least, fmax(0, -vdot(cv, n)), false, true);
+                continue;
+            }
+            if (best->rank > 1 || leastD < best->depth) {
+                best->ramp = ri;
+                best->face = least;
+                best->depth = leastD;
+                best->rank = 1;
+                best->reach = reachOut;
+            }
+            continue;
+        }
         bool began = true;
         if (forceBegan) {
             began = rampNear(r, start);
@@ -1243,6 +1309,7 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
             best->face = faceF;
             best->depth = faceDepth;
             best->rank = rampRank;
+            best->reach = INFINITY;
         }
     }
     return flags;
@@ -1250,10 +1317,10 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
 
 // A ramp face's response to a point (resolvePoint, the best face this pass),
 // in a function of its own as rampsAt is.
-static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, double cp[3], double cv[3],
-                                                  double omega[3], bool pad, double wallRest, double bounceScale,
-                                                  double crashScale, double spinScale, bool *scrub, bool *wallHit,
-                                                  bool *otherHit)
+static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, double reach, bool sidePoint,
+                                                  double cp[3], double cv[3], double omega[3], bool pad,
+                                                  double wallRest, double bounceScale, double crashScale,
+                                                  double spinScale, bool *scrub, bool *wallHit, bool *otherHit)
 {
     // Out along the face's normal, and answered along it: a slope's
     // top is the floor's (its law, its soft landing, the point's
@@ -1271,8 +1338,10 @@ static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, d
         // contact's normal (plant.c's row) is still the slope's.
         cp[1] = rampTopAt(r, cp);
     } else {
+        // A duct's side point: an overlap from before the tick creeps out.
+        const double out = depth > reach ? reach : depth;
         for (int a = 0; a < 3; a++) {
-            cp[a] += n[a] * depth;
+            cp[a] += n[a] * out;
         }
     }
     pointHasNormal = true;
@@ -1294,7 +1363,9 @@ static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, d
         *scrub = true;
         *otherHit = true;
     } else if (!pad && wallRest >= 0 && f < 4) {
-        crashed = wallBounce(cv, n, into, wallRest, crashScale);
+        // A duct's side slower than SIDE_REST_MIN_WU into it does not bounce
+        // (a resting contact), as against a box's wall.
+        crashed = wallBounce(cv, n, into, sidePoint && !(into > SIDE_REST_MIN_WU) ? 0 : wallRest, crashScale);
         *wallHit = true;
     } else {
         crashed = ductHit(cv, omega, n, into, top, bounceScale, crashScale, spinScale);
@@ -1645,17 +1716,20 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
             }
         }
         int bestRamp = -1, bestRampFace = 0;     // or a ramp's face (ramps are walked after the boxes)
-        if (rampCount > 0 && !nearOnly) {
-            // Ramps (R1), after the boxes: a footprint point or quadmath's CG
-            // point, not yet a duct's side point (R3). rampsAt says why.
-            scRampBest_t rb = { -1, 0, bestRank, bestDepth };
-            flags |= rampsAt(cp, cv, start, tickPos, faceMask, pad, forceBegan, &rb, &anyNear);
+        double bestRampReach = INFINITY;
+        if (rampCount > 0 && (!nearOnly || nearRampCount > 0)) {
+            // Ramps, after the boxes: a footprint point, quadmath's CG point,
+            // or a duct's side point (R3: among the ramps sc_world_near found).
+            // rampsAt says why it is a function of its own.
+            scRampBest_t rb = { -1, 0, bestRank, bestDepth, INFINITY };
+            flags |= rampsAt(cp, cv, start, tickPos, faceMask, pad, forceBegan, nearOnly, &rb, &anyNear);
             if (rb.ramp >= 0) {
                 bestBox = -1;
                 bestRamp = rb.ramp;
                 bestRampFace = rb.face;
                 bestDepth = rb.depth;
                 bestRank = rb.rank;
+                bestRampReach = rb.reach;
             }
         }
         if (pass == 0 && !forceBegan && (faceMask & ALL_FACES) == ALL_FACES && anyNear && bestRamp < 0
@@ -1667,8 +1741,8 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
         forceBegan = false;
         if (bestRamp >= 0) {
             flags |= 2 | 4;
-            rampRespond(bestRamp, bestRampFace, bestDepth, cp, cv, omega, pad, wallRest, bounceScale, crashScale, spinScale,
-                        &scrub, &wallHit, &otherHit);
+            rampRespond(bestRamp, bestRampFace, bestDepth, bestRampReach, (faceMask & ALL_FACES) != ALL_FACES, cp, cv,
+                        omega, pad, wallRest, bounceScale, crashScale, spinScale, &scrub, &wallHit, &otherHit);
             continue;
         }
         if (bestBox < 0) {
@@ -1970,12 +2044,59 @@ static void buildSolids(void)
 // region (a binary search on the running greatest max x) and stops at the
 // first that starts past it, so a tick away from every box costs a few
 // comparisons, not a pass over the map.
+// The ramps within reach of the region (R3), by their bounding boxes.
+static __attribute__((noinline)) void nearRampsIn(const double lo[3], const double hi[3])
+{
+    double a[3], b[3], wlo[3], whi[3];
+    mod2world(lo, a);
+    mod2world(hi, b);
+    for (int k = 0; k < 3; k++) {
+        wlo[k] = fmin(a[k], b[k]) - PAST_WU - ON_FACE_WU;
+        whi[k] = fmax(a[k], b[k]) + PAST_WU + ON_FACE_WU;
+    }
+    for (int i = 0; i < rampCount; i++) {
+        const scRamp_t *r = &ramps[i];
+        if (r->min[0] <= whi[0] && r->max[0] >= wlo[0] && r->min[1] <= whi[1] && r->max[1] >= wlo[1]
+            && r->min[2] <= whi[2] && r->max[2] >= wlo[2]) {
+            nearRamps[nearRampCount++] = i;
+        }
+    }
+}
+
+// The sloped ramps sc_world_near found: each one's top normal (module frame),
+// the way into its sloped bottom from below, once per distinct slope; up to
+// max. A duct's top rim meets a sloped underside (a tube's roof) at its point
+// furthest that way (plant.c).
+int sc_world_near_slopes(double n[][3], int max)
+{
+    int count = 0;
+    for (int at = 0; at < nearRampCount && count < max; at++) {
+        const scRamp_t *r = &ramps[nearRamps[at]];
+        if (r->k == 0) {
+            continue;                   // flat: the highest point is its way in
+        }
+        const double m[3] = { -r->n[2], -r->n[0], r->n[1] };
+        bool seen = false;
+        for (int j = 0; j < count && !seen; j++) {
+            seen = n[j][0] == m[0] && n[j][1] == m[1] && n[j][2] == m[2];
+        }
+        if (!seen) {
+            memcpy(n[count++], m, sizeof(m));
+        }
+    }
+    return count;
+}
+
 int sc_world_near(const double lo[3], const double hi[3])
 {
     nearCount = 0;
     nearSolidCount = 0;
+    nearRampCount = 0;
+    if (rampCount > 0) {
+        nearRampsIn(lo, hi);
+    }
     if (!boxCount) {
-        return 0;
+        return nearRampCount;
     }
     if (solidsStale) {
         buildSolids();
@@ -2014,7 +2135,7 @@ int sc_world_near(const double lo[3], const double hi[3])
             }
         }
     }
-    return nearCount;
+    return nearCount + nearRampCount;   // the ramps too: the plant runs the ducts' side points near either
 }
 
 // The vertical edges of the boxes sc_world_near found, in its order (module

@@ -297,11 +297,12 @@ for (const q of quads) {
 }
 
 // ---- 3c. sliding sideways into a lip (the lip's inner face over the bed's
-// edge: a seam between two ramps, R2's). Information: placed 10 cm from a lip
-// on the 30 degree bed, moving 0.5 m/s toward it, motors off.
+// edge, a seam between two ramps). Placed 10 cm from a lip on the 30 degree
+// bed, moving 0.5 m/s toward it, motors off: it meets the lip, leaves the end,
+// and the duct's side stays out of the lip (its side points, R3).
 {
   const half = (beds[0].max[1 - SA] - beds[0].min[1 - SA]) / 2;
-  console.log('3c. sliding sideways into a lip (information; seams are R2)');
+  console.log('3c. sliding sideways into a lip: the duct stays out of it');
   for (const q of quads) {
     for (const side of [-1, 1]) {
       const world = { floorZ: 0, boxes: pgBoxes, ramps: pgRamps(null) };
@@ -335,8 +336,12 @@ for (const q of quads) {
         if (k > 300 && h < hEnd) minV = Math.min(minV, along);
         if (h >= hEnd) { exitV = along; break; }
       }
-      console.log(`  info ${q.name} toward the ${side < 0 ? 'min' : 'max'}-side lip: ${lip} lip CONTACT events, the CG ${(closest * 1e3).toFixed(1)} mm from the lip face at the closest (the rim point reaches ${((arm + R / Math.SQRT2) * 1e3).toFixed(1)} mm, the duct's side ${((arm + R) * 1e3).toFixed(1)}: side points meet ramps from R3), `
-        + `${exitV === null ? 'did NOT leave the end' : `left the end at ${exitV.toFixed(2)} m/s`}, slowest ${minV.toFixed(2)} m/s${crashed ? ', crash' : ''}`);
+      const line = `${q.name} toward the ${side < 0 ? 'min' : 'max'}-side lip: ${lip} lip CONTACT events, the CG ${(closest * 1e3).toFixed(1)} mm from the lip face at the closest (the duct's side reaches ${((arm + R) * 1e3).toFixed(1)} mm, the rim point ${((arm + R / Math.SQRT2) * 1e3).toFixed(1)}), `
+        + `${exitV === null ? 'did NOT leave the end' : `left the end at ${exitV.toFixed(2)} m/s`}, slowest ${minV.toFixed(2)} m/s${crashed ? ', crash' : ''}`;
+      // R3: the duct's side points meet the lip, so no part of the duct goes
+      // into it (R1: the rim points held at its face, the side 5.3 mm in).
+      if (q.name === 'Air65') check(lip > 0 && exitV !== null && !crashed && closest >= arm + R - 0.0005, line);
+      else console.log(`  info ${line}`);
     }
   }
 }

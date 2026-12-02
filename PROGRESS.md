@@ -9012,3 +9012,54 @@ Where a ramp meets another ramp or a box, the face the solid continues past is a
 `WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`: **all 30 passed, 2 skipped as marked** (#5's slot wedge, the wall hits' starting targets). That includes the new ramp-seams test and the vendor check (the submodule is in place), and 0 headless browsers were left after it.
 
 **Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic, the same wasm each time); the browser A/B (the owner: later).
+
+## 2026-12-02 | Phase 2 | Ramps, R3 part 1: the ducts' sides meet ramps (not released)
+
+The owner's go for R3 came with the cost decision: `resolvePoint` stays one function, and the budget is absolute, no more than 2 us a tick added on any existing map. The Playground fixture is layout 62ec3c696c83.
+
+### What it does
+
+- **Ramps near the quad:** `sc_world_near` lists the ramps whose bounds are near the quad (`nearRampsIn`, after the boxes) and counts them, so the plant runs the ducts' side points near a ramp as near a box.
+- **A side point against a ramp,** as against a box (`rampsAt`): the ramp's face of least penetration that is not a seam, only if it is one the point is for (a wall's point: an end or a side; an underside's: the sloped bottom; never a top, the rims'), and no deeper than the side reach past what came in this tick. It goes out by what came in this tick and `SIDE_CREEP` of what was there before, and a duct's side slower than `SIDE_REST_MIN` into it does not bounce.
+- **Sloped undersides (a tube's roof):** each top rim's point furthest along each near slope's top normal is one more side point, for an underside (`sc_world_near_slopes`; up to `NEAR_SLOPES` 2 distinct slopes a tick, the two segments at a tube joint).
+  - Level, or pitched along the tube, a rim's deepest point into the roof is its point toward the tube's axis, which a wall's side point already is.
+  - Rolled across the tube, it is neither that nor the highest point.
+
+### The tests (`tests/node/ramp-sides.test.mjs`, new in run-all; crash x4, motors off; rims measured as their real circles, 32 points)
+
+| | Air65 | Without the part it tests |
+|---|---|---|
+| Rising into the tube's 28 degree roof at 0.5, 1 and 2 m/s, the top rims' deepest point 5 mm under it: level, pitched 15 degrees either way, rolled 30 degrees (level, and parallel to the roof); each reached the roof | at most **0.04 mm** into it | without the slope's side points: **3.16 mm** (level, rolled) and **1.40 mm** (parallel to the roof, rolled); level and pitched pass either way, as they should |
+| Grazing the tube's east wall, yawed 20 degrees, 0.4 m/s into it, 1.5 m/s down the tube | **-0.02 mm** (touching) | R2: **1.68 mm** in (Fractal75 2.10) |
+| The layout: walls standing on a ramp's top stop at its ends | 20 walls (the tube's walls and troughs, the slide's lips), none past | a tube wall lengthened 0.5 m past its floor fails it |
+
+- **ramp-slide's lip case** (sliding sideways into a lip) now asserts the duct's side: the CG stays at least the arm plus the duct's radius, less 0.5 mm, from the lip's face (41.1 mm Air65, 49.1 mm Fractal75). Before R3 the rims held there and the duct's side went up to 5.3 mm in.
+- **Fractal75's numbers are information:** the same as the Air65's to 0.01 mm in every case.
+
+### Not built: level points against a ramp's top (R3c), a deviation from the plan
+
+The plan had a ramp's top and bottom join the level points (a rim's point just above a box's top, against a wall the top stands at: a table against a wall). Measured first:
+- **At the Playground's T-joins** (both tube walls on floor2, two bed/lip joins), 180 poses (rolled -25 to 25 degrees, pitched -12 to 12, yawed 0 to 45, 0.4 m/s into the wall): at most 0.00 mm. Rising into the roof's corner with a wall, 45 poses: 0.00 mm.
+- **A check on those:** they met the wall in the air, so they could not show the miss. Re-posed with the wall-side rim's wall-ward point on the floor's plane, 0.2 mm off the face, 1 m/s into the wall, 128 poses: that condition held in only one pose, at 0.00 mm.
+- **Why it cannot hold:**
+  - A rim can be below the floor's top only inside the floor, which answers it. That is true where the floor spans the wall's whole length.
+  - When the wall side dips, the other rim reaches further toward the wall, above the floor.
+  - A box table's level points cover a rim crossing a top that ends before the wall does. The Playground has no such join.
+- **ramp-sides checks the layout,** so a change that adds one fails there, and R3c is built then.
+
+### Found: a ramp's vertical corner (R3d, next)
+
+- **Measured:** a duct driven diagonally into a lip's end corner (lipN5's low end, 18 poses) went up to **18 mm** in. The same lip as a box held at 0.00 mm.
+- **Why:**
+  - Each of the rim's side points (furthest toward each wall normal) is past only one face of the corner, and the corner cuts the rim between them.
+  - Nothing answers until the duct's centre reaches the corner, by which time the rim is R/sqrt(2) = 12.8 mm past each face (traced: 14.3 mm at the first contact).
+- **Next:** boxes have edge points for this, and ramps get theirs in R3d.
+
+### The full replay, the cost, run-all
+
+- **The replay on R3b** (wasm 77391cf2): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (7.8 min).
+  - The controls, on the backyard: the 1-ulp mass differs at tick 1, box 10 moved 1 um differs at tick 2169 (its first touch), and a ramp 1 km away is identical.
+- **The cost** (`tools/tickcost.mjs`, Air65, the median of 8 alternating rounds, quiet machine): all 12 maps are within the 2 us budget. The worst is the Depot on a box top, **+0.73 us** (73.30 to 74.03), then Bando on a box top +0.59, and the Depot at rest on the floor +0.56.
+- **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`): **all 31 passed, 2 skipped as marked**, with ramp-sides new.
+
+**Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).

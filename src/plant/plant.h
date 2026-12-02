@@ -237,6 +237,9 @@ double sc_world_point_friction(void);
 // outward normal (module frame) in n: the contact normal (a ramp top's push is
 // straight up, not along it).
 bool sc_world_point_normal(double n[3]);
+// The sloped ramps sc_world_near found: each distinct top normal (module
+// frame), the way into its sloped bottom from below; up to max.
+int sc_world_near_slopes(double n[][3], int max);
 // Ground clearance at a module-frame point (m), as quadmath's hook computes it.
 double sc_world_clearance_at(const double pos[3]);
 // After a pose: contact and trigger edge state for the new position.

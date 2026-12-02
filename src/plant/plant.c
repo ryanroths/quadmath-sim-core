@@ -51,9 +51,10 @@
 #define EDGE_POINTS 16              // duct sides into a box's vertical edge, a tick
 #define NEAR_LEVELS 8               // box tops and bottoms within the rims' height looked at, a tick
 #define LEVEL_POINTS 32             // duct sides just above a top or below a bottom, a tick
+#define NEAR_SLOPES 2               // sloped undersides (a tube's roof) a top rim is tried against, a tick
 #define LEVEL_EPS 2e-5              // m past a top or bottom: past world.c's 5 um seam window
 #define NEAR_EDGES 128              // vertical edges of the boxes near the quad looked at, a tick
-#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS)
+#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES)
 // The points, the ducts' side points, the points the points' push carried
 // into the solid, up to SC_HULL_HOLD hold points for each hull contact, the
 // points again after the hull's push.
@@ -1139,6 +1140,34 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     bool added;
                     flags |= sideContact(body, mask, p, v, q, omW, p0, q0, dt, rw[c], normal[c],
                                          target[c], slip[c], &mu[c], pushAt[c], &added);
+                    if (added) {
+                        sidePush(pushAt[c], anyFloor || anyScrub, pushHi, pushLo);
+                        active[c] = true;
+                        spec[c] = pulse[c] = false;
+                        rowRim[c] = -1;
+                        contacts++;
+                    }
+                }
+            }
+        }
+        // A sloped underside (a ramp's, a tube's roof; R3): each top rim's
+        // point furthest into it (along the ramp's top normal), as the
+        // highest point is a flat underside's. Under a slope the highest
+        // point is the wrong one, and a level rim has none: a level quad
+        // rising into a 28 degree roof met it with its canopy alone.
+        {
+            double slopes[NEAR_SLOPES][3];
+            const int slopeCount = sc_world_near_slopes(slopes, NEAR_SLOPES);
+            for (int sl = 0; sl < slopeCount; sl++) {
+                for (int i = 0; i < SC_MOTOR_COUNT; i++) {
+                    double body[3];
+                    if (!rimToward(i, 1, q, slopes[sl], body)) {
+                        continue;
+                    }
+                    const int c = contacts;
+                    bool added;
+                    flags |= sideContact(body, under, p, v, q, omW, p0, q0, dt, rw[c], normal[c], target[c], slip[c],
+                                         &mu[c], pushAt[c], &added);
                     if (added) {
                         sidePush(pushAt[c], anyFloor || anyScrub, pushHi, pushLo);
                         active[c] = true;
