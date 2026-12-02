@@ -364,6 +364,9 @@ typedef struct {
 // one has too, or failing that the shallowest.
 int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HULL_POINTS][3],
                   sc_hull_contact_t *out, int max);
+// A hull contact's surface friction: a ramp's own on its top, or below 0 the
+// airframe's floorFriction (every box).
+double sc_world_hull_friction(const sc_hull_contact_t *c);
 // A hull contact's world response for the hull point there moving at vel
 // (module frame, corrected in place), as a box face hit: bounce, crash and
 // friction along the contact's normal, or a box top's soft landing (scrub),

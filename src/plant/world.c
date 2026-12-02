@@ -2522,6 +2522,173 @@ static bool clipHull(const scHull_t *h, const double a[3], const double e[3], do
     return *t0 <= *t1;
 }
 
+// Ramps in the hull (R4). A ramp is a convex solid of eight corners: bit 0
+// the slope axis's max end, bit 1 the cross axis's max side, bit 2 the bottom
+// (world units).
+static void rampVertex(const scRamp_t *r, int k, double v[3])
+{
+    const int cx = 2 - r->sax;
+    v[r->sax] = (k & 1) ? r->max[r->sax] : r->min[r->sax];
+    v[cx] = (k & 2) ? r->max[cx] : r->min[cx];
+    v[1] = ((k & 1) ? r->t1 : r->t0) - ((k & 4) ? r->thick : 0);
+}
+
+// Its twelve edges: the corners one bit apart.
+static const int RAMP_EDGES[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 },
+                                       { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+
+// satOverlap for a ramp, projected by its corners (rv): ramps never stand on
+// the floor, so every way out is open.
+static double satOverlapRamp(const double rv[8][3], const scHull_t *h, const double a[3], int *dir)
+{
+    double lo = INFINITY, hi = -INFINITY, rlo = INFINITY, rhi = -INFINITY;
+    for (int k = 0; k < SC_HULL_POINTS; k++) {
+        const double s = vdot(h->v[k], a);
+        lo = fmin(lo, s);
+        hi = fmax(hi, s);
+    }
+    for (int k = 0; k < 8; k++) {
+        const double s = vdot(rv[k], a);
+        rlo = fmin(rlo, s);
+        rhi = fmax(rhi, s);
+    }
+    const double up = rhi - lo, down = hi - rlo;
+    *dir = up <= down ? 1 : -1;
+    return fmin(up, down);
+}
+
+// hullDepth for a ramp: its three face axes (the slope axis, the cross axis,
+// the top's normal), the hull's five faces, and each of the ramp's three edge
+// directions (vertical, the cross axis, the slope's direction) across each of
+// the hull's eight edges. A level ramp's are a box's.
+static double hullDepthRamp(const scRamp_t *r, const double rv[8][3], scHull_t *h, double n[3])
+{
+    hullFaces(h);
+    const int cx = 2 - r->sax;
+    const double dl = sqrt(1 + r->k * r->k);
+    double dirs[3][3] = { { 0, 1, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
+    dirs[1][cx] = 1;
+    dirs[2][r->sax] = 1 / dl;
+    dirs[2][1] = r->k / dl;
+    double best = INFINITY;
+    for (int t = 0; t < 32; t++) {
+        double a[3] = { 0, 0, 0 };
+        if (t == 0) {
+            a[r->sax] = 1;
+        } else if (t == 1) {
+            a[cx] = 1;
+        } else if (t == 2) {
+            memcpy(a, r->n, sizeof(a));
+        } else if (t < 8) {
+            memcpy(a, h->n[t - 3], sizeof(a));
+        } else {
+            const int *e = HULL_EDGES[(t - 8) % 8];
+            const double ed[3] = { h->v[e[1]][0] - h->v[e[0]][0], h->v[e[1]][1] - h->v[e[0]][1],
+                                   h->v[e[1]][2] - h->v[e[0]][2] };
+            vcross(dirs[(t - 8) / 8], ed, a);
+            const double len = sqrt(vdot(a, a));
+            if (!(len > 1e-9 * sqrt(vdot(ed, ed)))) {
+                continue;                   // parallel: a face axis covers it
+            }
+            for (int k = 0; k < 3; k++) {
+                a[k] /= len;
+            }
+        }
+        int dir;
+        const double o = satOverlapRamp(rv, h, a, &dir);
+        if (o <= FACE_EPS) {
+            return 0;
+        }
+        if (o < best) {
+            best = o;
+            for (int k = 0; k < 3; k++) {
+                n[k] = dir * a[k];
+            }
+        }
+    }
+    return best;
+}
+
+// The part of segment a-e (t0..t1) inside ramp r (each face's depth is linear
+// along it), or false.
+static bool clipRamp(const scRamp_t *r, const double a[3], const double e[3], double *t0, double *t1)
+{
+    for (int f = 0; f < 6; f++) {
+        const double da = -rampDepth(r, f, a), de = -rampDepth(r, f, e);
+        if (da > 0 && de > 0) {
+            return false;
+        }
+        if (da > 0) {
+            *t0 = fmax(*t0, da / (da - de));
+        } else if (de > 0) {
+            *t1 = fmin(*t1, da / (da - de));
+        }
+    }
+    return *t0 <= *t1;
+}
+
+// pointIn for a ramp: a hull corner strictly inside it whose way out (the face
+// of least penetration) is along n, either way.
+static bool pointInRamp(const scRamp_t *r, const scHull_t *h, const double n[3])
+{
+    for (int k = 0; k < SC_HULL_POINTS; k++) {
+        if (!rampInside(r, h->v[k], FACE_EPS)) {
+            continue;
+        }
+        int f = 0;
+        for (int g = 1; g < 6; g++) {
+            if (rampDepth(r, g, h->v[k]) < rampDepth(r, f, h->v[k])) {
+                f = g;
+            }
+        }
+        double nf[3];
+        rampNormal(r, f, nf);
+        if (fabs(vdot(nf, n)) >= 0.5) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// drivesIn's ramps: whether moving hull h by d along axis ax takes a corner
+// into a ramp it was not in, swept.
+static __attribute__((noinline)) bool drivesInRamps(const scHull_t *h, int ax, double d)
+{
+    for (int i = 0; i < rampCount; i++) {
+        const scRamp_t *r = &ramps[i];
+        bool clear = false;
+        for (int a = 0; a < 3 && !clear; a++) {
+            const double lo = h->lo[a] + (a == ax ? fmin(d, 0) : 0), hi = h->hi[a] + (a == ax ? fmax(d, 0) : 0);
+            clear = hi <= r->min[a] + FACE_EPS || lo >= r->max[a] - FACE_EPS;
+        }
+        for (int k = 0; k < SC_HULL_POINTS && !clear; k++) {
+            const double *v = h->v[k];
+            if (rampInside(r, v, FACE_EPS)) {
+                continue;
+            }
+            double e[3] = { v[0], v[1], v[2] };
+            e[ax] += d;
+            // The swept move's part more than FACE_EPS inside every face.
+            double t0 = 0, t1 = 1;
+            bool in = true;
+            for (int f = 0; f < 6 && in; f++) {
+                const double da = FACE_EPS - rampDepth(r, f, v), de = FACE_EPS - rampDepth(r, f, e);
+                if (da >= 0 && de >= 0) {
+                    in = false;
+                } else if (da > 0) {
+                    t0 = fmax(t0, da / (da - de));
+                } else if (de > 0) {
+                    t1 = fmin(t1, da / (da - de));
+                }
+            }
+            if (in && t0 < t1) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // The part of segment a-e (t0..t1) inside box b, or false.
 static bool clipBox(const scBox_t *b, const double a[3], const double e[3], double *t0, double *t1)
 {
@@ -2553,6 +2720,8 @@ static bool clipBox(const scBox_t *b, const double a[3], const double e[3], doub
 // beam, a post) at its corners in the hull. On a diagonal of the beam's top
 // the quad tipped about it and the support flipped between diagonals: it
 // rocked at up to 0.9 rad/s with the motors off and crept along the beam.
+static int holdPick(double ends[][3], int count, double into, const double n[3], double out[SC_HULL_HOLD][3]);
+
 static int holdPoints(const scBox_t *b, const scHull_t *h, const double n[3], double out[SC_HULL_HOLD][3])
 {
     double ends[24][3];
@@ -2585,7 +2754,40 @@ static int holdPoints(const scBox_t *b, const scHull_t *h, const double n[3], do
     if (!count) {
         return 0;
     }
-    const double into = pass == 1 ? 1 : -1;     // the pass that found them: 1 the box's, 2 the hull's
+    return holdPick(ends, count, pass == 1 ? 1 : -1, n, out);   // the pass that found them: 1 the box's, 2 the hull's
+}
+
+// holdPoints for a ramp: its twelve edges clipped to the hull, or the hull's
+// edges clipped to the ramp.
+static int holdPointsRamp(const scRamp_t *r, const double rv[8][3], const scHull_t *h, const double n[3],
+                          double out[SC_HULL_HOLD][3])
+{
+    double ends[24][3];
+    int count = 0, pass = 0;
+    for (; pass < 2 && !count; pass++) {
+        for (int s = 0; s < (pass ? 8 : 12); s++) {
+            const double *a = pass ? h->v[HULL_EDGES[s][0]] : rv[RAMP_EDGES[s][0]];
+            const double *e = pass ? h->v[HULL_EDGES[s][1]] : rv[RAMP_EDGES[s][1]];
+            double t0 = 0, t1 = 1;
+            if (pass ? clipRamp(r, a, e, &t0, &t1) : clipHull(h, a, e, &t0, &t1)) {
+                for (int k = 0; k < 3; k++) {
+                    ends[count][k] = a[k] + t0 * (e[k] - a[k]);
+                    ends[count + 1][k] = a[k] + t1 * (e[k] - a[k]);
+                }
+                count += 2;
+            }
+        }
+    }
+    if (!count) {
+        return 0;
+    }
+    return holdPick(ends, count, pass == 1 ? 1 : -1, n, out);
+}
+
+// Of the ends found (into: 1 a solid's edges in the hull, -1 the hull's edges
+// in the solid), the ones holdPoints keeps.
+static int holdPick(double ends[][3], int count, double into, const double n[3], double out[SC_HULL_HOLD][3])
+{
     int deep = 0, far = 0;
     for (int j = 1; j < count; j++) {
         if (into * vdot(ends[j], n) > into * vdot(ends[deep], n)) {
@@ -2662,7 +2864,7 @@ static bool drivesIn(const scHull_t *h, int ax, double d)
             }
         }
     }
-    return false;
+    return rampCount > 0 && drivesInRamps(h, ax, d);
 }
 
 // Whether a footprint point (a corner of hull h) is strictly inside box b
@@ -2698,16 +2900,154 @@ static bool pointIn(const scBox_t *b, const scHull_t *h, const double n[3])
     return false;
 }
 
+// The hull's push back by what it went deeper (sc_world_hull): along the
+// world axis most along n, or failing that the next most along it, any at
+// least a quarter along it, whose push takes no footprint point under the
+// floor or into a solid it was not in; with none, no push. c's ax and side:
+// that axis, or the one most along n.
+static void hullPush(const scHull_t *h, const double n[3], double deeper, sc_hull_contact_t *c, double push[3])
+{
+    int order[3] = { 0, 1, 2 };     // axes by |n|, ties in axis order
+    for (int j = 1; j < 3; j++) {
+        for (int k = j; k > 0 && fabs(n[order[k]]) > fabs(n[order[k - 1]]); k--) {
+            const int t = order[k];
+            order[k] = order[k - 1];
+            order[k - 1] = t;
+        }
+    }
+    c->ax = order[0];
+    for (int j = 0; j < 3 && fabs(n[order[j]]) >= 0.25; j++) {
+        if (!drivesIn(h, order[j], deeper / n[order[j]])) {
+            c->ax = order[j];
+            push[c->ax] = deeper / n[c->ax];
+            break;
+        }
+    }
+    c->side = n[c->ax] > 0 ? 1 : -1;
+}
+
 // The x-th deepest of the max contacts in out and c, with c going in at at.
 static const sc_hull_contact_t *nthContact(const sc_hull_contact_t *out, int at, const sc_hull_contact_t *c, int x)
 {
     return x < at ? &out[x] : x == at ? c : &out[x - 1];
 }
 
+// Keeps c among the deepest max contacts in out (count so far): the new count.
+static int hullKeep(sc_hull_contact_t *out, int count, int max, const sc_hull_contact_t *c)
+{
+    // The deepest max; among equals, in order of position (the order of
+    // the solids here), not the map's order. Compared as stored, so equal
+    // depths are equal. Full, the one left out is the shallowest whose
+    // face a deeper one has too, or failing that the shallowest: a box
+    // top's corners never crowd a post's side out.
+    int at = count;
+    while (at > 0 && out[at - 1].depth < c->depth) {
+        at--;
+    }
+    if (count < max) {
+        for (int k = count; k > at; k--) {
+            out[k] = out[k - 1];
+        }
+        out[at] = *c;
+        return count + 1;
+    }
+    int drop = max;
+    bool shared = false;
+    for (int x = max; x > 0 && !shared; x--) {
+        const sc_hull_contact_t *cx = nthContact(out, at, c, x);
+        for (int y = 0; y < x && !shared; y++) {
+            const sc_hull_contact_t *cy = nthContact(out, at, c, y);
+            shared = cy->ax == cx->ax && cy->side == cx->side;
+        }
+        if (shared) {
+            drop = x;
+        }
+    }
+    if (drop == at) {
+        return count;
+    }
+    if (drop < at) {
+        for (int k = drop; k < at - 1; k++) {
+            out[k] = out[k + 1];
+        }
+        out[at - 1] = *c;
+    } else {
+        for (int k = drop - 1; k > at; k--) {
+            out[k] = out[k - 1];
+        }
+        out[at] = *c;
+    }
+    return count;
+}
+
+// The ramps against the hull (R4), after the boxes, by the same rules: the
+// separating-axis test by the ramp's corners, a ramp a footprint point is in
+// (leaving along n) left to that point, pushed back only by what the hull
+// went deeper this tick, held at the ramp's feature inside the hull, pushed
+// along a world axis (an axis-aligned push by what it went deeper over n's
+// part along it clears a sloped overlap too). A ramp contact's box is
+// -1 - its index. Each ramp is a solid of its own (ramps are never merged), so
+// the seams between them are not faces here either: a quad bridging a joint
+// rests on both ramps' tops, and a joint's edge is under the base's chord.
+static __attribute__((noinline)) int hullRamps(scHull_t *h, const double start[SC_HULL_POINTS][3], scHull_t *h0,
+                                               bool *start0, sc_hull_contact_t *out, int count, int max)
+{
+    for (int i = 0; i < rampCount; i++) {
+        const scRamp_t *r = &ramps[i];
+        bool apart = false;
+        for (int k = 0; k < 3 && !apart; k++) {
+            apart = h->hi[k] <= r->min[k] + FACE_EPS || h->lo[k] >= r->max[k] - FACE_EPS;
+        }
+        if (apart) {
+            continue;
+        }
+        double rv[8][3];
+        for (int k = 0; k < 8; k++) {
+            rampVertex(r, k, rv[k]);
+        }
+        double n[3];
+        const double depth = hullDepthRamp(r, rv, h, n);
+        if (!(depth > 0) || pointInRamp(r, h, n)) {
+            continue;
+        }
+        if (!*start0) {
+            hullAt(start, h0);
+            *start0 = true;
+        }
+        double n0[3];
+        const double depth0 = hullDepthRamp(r, rv, h0, n0);
+        if ((depth0 > 0 && depth <= depth0 + FACE_EPS) || pointInRamp(r, h0, n)) {
+            continue;
+        }
+        const double deeper = depth0 > 0 ? depth - depth0 : depth;
+        double held[SC_HULL_HOLD][3];
+        const int points = holdPointsRamp(r, rv, h, n, held);
+        if (!points) {
+            continue;
+        }
+        sc_hull_contact_t c;
+        for (int j = 0; j < points; j++) {
+            world2mod(held[j], c.point[j]);
+        }
+        c.points = points;
+        c.normal[0] = -n[2];
+        c.normal[1] = -n[0];
+        c.normal[2] = n[1];
+        c.depth = depth / WS;
+        c.gain = deeper / WS;
+        double push[3] = { 0, 0, 0 };
+        hullPush(h, n, deeper, &c, push);
+        c.box = -1 - i;
+        world2mod(push, c.push);
+        count = hullKeep(out, count, max, &c);
+    }
+    return count;
+}
+
 int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HULL_POINTS][3],
                   sc_hull_contact_t *out, int max)
 {
-    if (!boxCount) {
+    if (!boxCount && !rampCount) {
         return 0;
     }
     if (solidsStale) {
@@ -2782,76 +3122,91 @@ int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HUL
         // holds it (only stopping the hull moving into the box,
         // sc_world_hull_hit). Keyed by that face (or the one most along n),
         // on the piece there.
-        int order[3] = { 0, 1, 2 };     // axes by |n|, ties in axis order
-        for (int j = 1; j < 3; j++) {
-            for (int k = j; k > 0 && fabs(n[order[k]]) > fabs(n[order[k - 1]]); k--) {
-                const int t = order[k];
-                order[k] = order[k - 1];
-                order[k - 1] = t;
-            }
-        }
         double push[3] = { 0, 0, 0 };
-        c.ax = order[0];
-        for (int j = 0; j < 3 && fabs(n[order[j]]) >= 0.25; j++) {
-            if (!drivesIn(&h, order[j], deeper / n[order[j]])) {
-                c.ax = order[j];
-                push[c.ax] = deeper / n[c.ax];
-                break;
-            }
-        }
-        c.side = n[c.ax] > 0 ? 1 : -1;
+        hullPush(&h, n, deeper, &c, push);
         c.box = pieceAt(i, c.ax, c.side, held[0]);
         world2mod(push, c.push);
-        // The deepest max; among equals, in order of position (the order of
-        // the solids here), not the map's order. Compared as stored, so equal
-        // depths are equal. Full, the one left out is the shallowest whose
-        // face a deeper one has too, or failing that the shallowest: a box
-        // top's corners never crowd a post's side out.
-        int at = count;
-        while (at > 0 && out[at - 1].depth < c.depth) {
-            at--;
-        }
-        if (count < max) {
-            for (int k = count; k > at; k--) {
-                out[k] = out[k - 1];
-            }
-            out[at] = c;
-            count++;
-            continue;
-        }
-        int drop = max;
-        bool shared = false;
-        for (int x = max; x > 0 && !shared; x--) {
-            const sc_hull_contact_t *cx = nthContact(out, at, &c, x);
-            for (int y = 0; y < x && !shared; y++) {
-                const sc_hull_contact_t *cy = nthContact(out, at, &c, y);
-                shared = cy->ax == cx->ax && cy->side == cx->side;
-            }
-            if (shared) {
-                drop = x;
-            }
-        }
-        if (drop == at) {
-            continue;
-        }
-        if (drop < at) {
-            for (int k = drop; k < at - 1; k++) {
-                out[k] = out[k + 1];
-            }
-            out[at - 1] = c;
-        } else {
-            for (int k = drop - 1; k > at; k--) {
-                out[k] = out[k - 1];
-            }
-            out[at] = c;
-        }
+        count = hullKeep(out, count, max, &c);
+    }
+    if (rampCount > 0) {
+        count = hullRamps(&h, start, &h0, &start0, out, count, max);
     }
     return count;
+}
+
+// A soft hull contact on a ramp's top, unit normal u (world units): as a box
+// top's (below), no speed into it and 0.85 of the speed along it kept;
+// normal: u in the module frame.
+static void softTop(double cv[3], const double u[3], double normal[3])
+{
+    const double un = vdot(cv, u);
+    for (int k = 0; k < 3; k++) {
+        const double along = cv[k] - un * u[k];
+        cv[k] = fmax(un, 0) * u[k] + 0.85 * along;
+    }
+    normal[0] = -u[2];
+    normal[1] = -u[0];
+    normal[2] = u[1];
+}
+
+// sc_world_hull_hit for a ramp: its face the hull leaves by is the one most
+// along n; resting on or landing softly on its top answers along the top's
+// normal (as a box top's answers up), anything else as a box face's hit.
+static __attribute__((noinline)) uint32_t rampHullHit(const sc_hull_contact_t *c, double vel[3], double bounceScale,
+                                                      double crashScale, double spinScale, bool *scrub,
+                                                      double normal[3])
+{
+    const scRamp_t *r = &ramps[-1 - c->box];
+    const double n[3] = { -c->normal[1], c->normal[2], -c->normal[0] };
+    double cv[3];
+    mod2world(vel, cv);
+    const double vn = vdot(cv, n);
+    const double into = fmax(0, -vn);
+    int f = 0;
+    double most = -INFINITY;
+    for (int g = 0; g < 6; g++) {
+        double nf[3];
+        rampNormal(r, g, nf);
+        if (vdot(nf, n) > most) {
+            most = vdot(nf, n);
+            f = g;
+        }
+    }
+    const bool top = f == 4;
+    bool crashed = false;
+    *scrub = false;
+    memcpy(normal, c->normal, 3 * sizeof(double));
+    if (top && into <= softLandingWU()) {
+        softTop(cv, r->n, normal);
+        *scrub = true;
+    } else {
+        crashed = ductHit(cv, NULL, n, into, top, bounceScale, crashScale, spinScale);
+    }
+    if (!(c->push[0] || c->push[1] || c->push[2])) {
+        const double u[3] = { -normal[1], normal[2], -normal[0] };
+        const double un = vdot(cv, u);
+        if (un > 0) {
+            for (int k = 0; k < 3; k++) {
+                cv[k] -= un * u[k];
+            }
+        }
+    }
+    rampTouch(r, f, into, crashed, true);
+    world2mod(cv, vel);
+    return 2;
+}
+
+double sc_world_hull_friction(const sc_hull_contact_t *c)
+{
+    return c->box < 0 ? ramps[-1 - c->box].friction : -1;
 }
 
 uint32_t sc_world_hull_hit(const sc_hull_contact_t *c, double vel[3], double bounceScale, double crashScale,
                            double spinScale, bool *scrub, double normal[3])
 {
+    if (c->box < 0) {
+        return rampHullHit(c, vel, bounceScale, crashScale, spinScale, scrub, normal);
+    }
     const scBox_t *b = &boxes[c->box];
     const double n[3] = { -c->normal[1], c->normal[2], -c->normal[0] };
     double cv[3];

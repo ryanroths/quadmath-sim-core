@@ -1599,6 +1599,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                                        blk[PB_SPIN_SCALE], &scrub, normal[k]);
             anyScrub = anyScrub || scrub;
             hullTop[k] = scrub;
+            surfMu[k] = sc_world_hull_friction(&hull[j]);
             // What it went deeper this tick, from where the points' push
             // left the CG: what the CG's move leaves of it is given as speed
             // out in the sweeps. With no push allowed (wedged against a box

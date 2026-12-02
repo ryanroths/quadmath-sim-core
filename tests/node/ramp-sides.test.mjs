@@ -9,8 +9,8 @@
 // level rim has none.
 //
 // Measured against the duct's real circles (32 points round each rim), the
-// Playground fixture (its layout printed), crash x4, motors off (section 3:
-// its own worlds, at a hover's duty):
+// Playground fixture (its layout printed), crash x4, motors off (sections 3
+// and 5: worlds of their own; section 3 at a hover's duty):
 //   - rising into the tube's 28 degree roof at 0.5, 1 and 2 m/s, the top
 //     rims' deepest point 5 mm under it: level, pitched 15 degrees nose-down
 //     or up of the roof, and rolled 30 degrees across the tube (level, and
@@ -40,13 +40,31 @@
 //     quad, 1.7 mm on the slope). The Fractal75's numbers are information:
 //     it stays on the wall only 120 to 430 ms there, as its box twin does.
 //     A ramp's bottom is a level too (a top rim under a deck at a wall), as
-//     a box's; no pose tried separates it (none missed before R3c);
+//     a box's; nothing separates it, and at rest nothing can: the mirror of
+//     the T-join needs the rim's wall-ward point highest, so the quad leans
+//     away from the wall, and with its thrust away from the wall and a
+//     deck's push down its underside nothing holds it on the wall (R4,
+//     2026-12-02: 24 pressed poses and 972 flights up into the line where a
+//     deck's level or sloped bottom meets a wall, 1 to 3 m/s, none missed
+//     with the bottoms or without them);
 //   - driven diagonally into a ramp's vertical corner at 1 m/s (a lip's low
 //     end at mid-height and with the top rims 3 mm under its top, where the
 //     top's slope matters; the tube mouth's wall end over the tray), yawed 0
-//     to 75 degrees and 0 or 20 mm off the corner's line: every pose reaches
-//     it, no rim point more than 0.5 mm in, the same solid as a box beside it
-//     (R3d's corner points; without them a duct went 18 mm in).
+//     to 75 degrees and 0 or 20 mm off the corner's line: no rim point more
+//     than 0.5 mm in, the same solid as a box beside it, and every pose the
+//     box's corner reaches reaches it (R3d's corner points; without them a
+//     duct went 18 mm in). From R4 the hull holds the duct off in 3 of the
+//     18 poses, the box's as the ramp's;
+//   - driven diagonally under a ramp's high end (20 and 30 degrees), the top
+//     rims 1 or 3 mm under its corner's bottom: within the corner's reach the
+//     underside is lower than at the corner, and the corner's points take a
+//     rim's height against its sloped planes there (R3d's slopes; without
+//     them 6.2 mm in at 20 degrees, 9 mm at 30). At 20 degrees no rim point
+//     more than 0.5 mm in; at 30, up to 4.6 mm (bound 5): an arc of a top
+//     rim past the side face and over the sloped bottom, between the rim's
+//     side point and its point furthest into the slope, which only the
+//     corner's points look at, and only near the corner (open: a ramp's
+//     sloped side edges).
 //
 //   node tests/node/ramp-sides.test.mjs [wasm]
 //
@@ -249,7 +267,10 @@ console.log("4. driven diagonally into a ramp's vertical corner (a lip's end, th
       const [cx, cy] = k.at(r);
       for (const [hl, zc] of k.heights(r, q)) {
         const res = { ramp: -Infinity, box: -Infinity };
-        let unreached = 0, cases = 0;
+        // The poses each never reached (from R4 the hull holds a duct off a
+        // corner in some, the ramp's as the box's).
+        const missed = { ramp: new Set(), box: new Set() };
+        let cases = 0;
         for (const yaw of [0, 15, 30, 45, 60, 75]) for (const off of [-0.02, 0, 0.02]) for (const kind of ['ramp', 'box']) {
           const c = await SimCore.load(wasm, { trace: false });
           c.configure({ diff: q.diff, plant: q.air, world: kind === 'ramp' ? world : boxWorld });
@@ -266,15 +287,56 @@ console.log("4. driven diagonally into a ramp's vertical corner (a lip's end, th
             for (const { p } of rimPoints(c, q, c.state)) if (others.every((x) => rampIn(x, p) < -0.0001)) worst = Math.max(worst, rampIn(r, p));
           }
           res[kind] = Math.max(res[kind], worst);
-          if (kind === 'ramp') {
-            cases++;
-            if (worst < -0.0005) unreached++;
-          }
+          if (kind === 'ramp') cases++;
+          if (worst < -0.0005) missed[kind].add(`${yaw}/${off}`);
         }
-        const line = `${q.name} ${k.part}'s corner, ${hl}, yawed 0-75 deg, 0 and 20 mm off its line, 1 m/s: the rims at most ${(res.ramp * 1e3).toFixed(2)} mm in (as a box: ${(res.box * 1e3).toFixed(2)}); ${cases - unreached} of ${cases} reached it`;
-        if (q.name === 'Air65') check(res.ramp <= 0.0005 && unreached === 0, line);
+        const extra = [...missed.ramp].filter((p) => !missed.box.has(p));
+        const line = `${q.name} ${k.part}'s corner, ${hl}, yawed 0-75 deg, 0 and 20 mm off its line, 1 m/s: the rims at most ${(res.ramp * 1e3).toFixed(2)} mm in (as a box: ${(res.box * 1e3).toFixed(2)}); ${cases - missed.ramp.size} of ${cases} reached it (as a box: ${cases - missed.box.size})${extra.length ? `; reached as a box only: ${extra.join(', ')}` : ''}`;
+        if (q.name === 'Air65') check(res.ramp <= 0.0005 && extra.length === 0, line);
         else console.log(`  info ${line}`);
       }
+    }
+  }
+}
+
+// ---- 5. a ramp's corner under its sloped underside (R3d's slopes)
+console.log("5. driven diagonally under a ramp's high end, the top rims just under its corner's bottom: the corner's slopes");
+{
+  const rampIn = (r, p) => {
+    const cr = 1 - r.axis, t = angleOf(r), top = topAt(r, p[r.axis]);
+    return Math.min(p[r.axis] - r.min[r.axis], r.max[r.axis] - p[r.axis], p[cr] - r.min[cr], r.max[cr] - p[cr],
+      (top - p[2]) * Math.cos(t), (p[2] - top + r.thick) * Math.cos(t));
+  };
+  for (const q of quads) {
+    for (const [deg, dl, bound] of [[20, 0.001, 0.0005], [30, 0.001, 0.005], [30, 0.003, 0.005]]) {
+      const k = Math.tan(deg * D);
+      // 1 m up along x, 0.4 m wide; the corner at its high end, -y side.
+      const r = { min: [0, -0.2], max: [1, 0.2], axis: 0, topAtMin: 0.8, topAtMax: 0.8 + k, thick: 0.2 };
+      const into = [-Math.SQRT1_2, Math.SQRT1_2];
+      let worst = -Infinity, unreached = 0, cases = 0;
+      for (const yaw of [0, 15, 30, 45, 60, 75]) for (const off of [-0.02, 0, 0.02]) {
+        const c = await SimCore.load(wasm, { trace: false });
+        c.configure({ diff: q.diff, plant: q.air, world: { floorZ: 0, boxes: [], ramps: [{ ...r, id: 1 }] } });
+        c.step(50);
+        // The top rims dl under the corner's bottom, at the top of the arc:
+        // within the corner's reach the underside is lower, so they meet it.
+        const zc = r.topAtMax - r.thick - dl + q.v('hullBelow') - q.v('ductHeight');
+        const d = c.plantDerived.arm * Math.SQRT2 + q.v('ductOuterRadius') + 0.03, T = d / 1.0, g = 9.80665;
+        const side = [-into[1], into[0]];
+        const pos = [1 - into[0] * d + side[0] * off, -0.2 - into[1] * d + side[1] * off, zc - g * T * T / 2];
+        c.teleport({ pos, quat: [Math.cos(yaw * D / 2), 0, 0, Math.sin(yaw * D / 2)], vel: [into[0], into[1], g * T] });
+        let w = -Infinity;
+        for (let t = 0; t < 150; t++) {
+          c.step(1);
+          for (const { p } of rimPoints(c, q, c.state)) w = Math.max(w, rampIn(r, p));
+        }
+        worst = Math.max(worst, w);
+        cases++;
+        if (w < -0.0005) unreached++;
+      }
+      const line = `${q.name} ${deg} deg, the top rims ${dl * 1e3} mm under the corner's bottom, yawed 0-75 deg, 0 and 20 mm off its line, 1 m/s: the rims at most ${(worst * 1e3).toFixed(2)} mm in (bound ${bound * 1e3} mm); ${cases - unreached} of ${cases} reached it`;
+      if (q.name === 'Air65') check(worst <= bound && unreached === 0, line);
+      else console.log(`  info ${line}`);
     }
   }
 }
