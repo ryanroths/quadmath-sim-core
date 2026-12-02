@@ -9213,3 +9213,110 @@ No CONTACT event came from a wall's buried face.
 - **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`): **all 31 passed, 2 skipped as marked**.
 
 **Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).
+
+## 2026-12-02 | Phase 2 | Ramps, R4: the hull (not released)
+
+Layout 64d917e730ed (the fixture regenerated in 6c8c2bb: the ramps unchanged field for field, 255 to 285 boxes). The probes below ran at 62ec3c696c83; every ramp test prints the same numbers at 64d917e730ed.
+
+### What it does
+
+- **A ramp meets the hull pyramid as a box does** (`hullRamps`, after the boxes in `sc_world_hull`, the same `HULL_BOXES` 4 budget, ramps after boxes).
+  - Separated by both solids' axes: the ramp's end, side and top normals, the hull's five faces, and the edge pairs (up, across, and along the slope against the hull's 8 edges).
+  - A corner of the ramp already inside the hull at the start of the tick is skipped as a box's is (`pointInRamp`), and only what went deeper this tick is pushed (the start-of-tick comparison).
+  - Up to 4 hold points: the ramp's edges clipped to the hull, or the hull's edges clipped to the ramp (`holdPointsRamp`).
+  - The push is along the world axis most along the contact normal, unless that drives a point into a ramp (`drivesInRamps`, swept).
+- **`sc_world_hull_hit` on a ramp:** a soft contact on the top is answered along the ramp's own normal, with the 0.85 scrub (a box's top answers straight up); a hard one is a duct hit as a box's. The ramp's own friction is the row's (`sc_world_hull_friction`).
+- **The box path is unchanged:** `holdPoints`, `drivesIn` and the contact store were split into helpers (`holdPick`, `hullPush`, `hullKeep`) shared with the ramps. The replay proves it.
+- **Tried and taken out:** a crest rule (a box row's normal turned to the ramp's at the ramp's top end). With the ramps in the hull it changed nothing (the same wasm hash with it on or off).
+
+### The jolt (the R4 target)
+
+Up the slide's top bed onto the tower deck, the deck's edge level with the bed's top end, 2.5 m/s, motors off.
+- **Why it jolted:** the deck's edge is a box edge, and the hull answered it straight up. The quad rising off the slope looked separating to that row, so it gave no support. The position push lifted the rear rims off the slope for 20 ms; gravity built 0.15 m/s into the slope; the rims came down at 87 ms, a 3.3 rad/s kick in one tick.
+- **Now:** the bed's own top-end edge (on the same line) is a ramp-top soft contact, answered along the bed's normal. The box row gets no load.
+
+| Air65 | Before (735cd55f) | R4 (c5f5de5e) |
+|---|---|---|
+| omega's largest change in a tick, to 10 mm past the crest | **3.31 rad/s** (87 ms) | **0.41** (69 ms) |
+| The rear rims off the slope while the front ones are past the crest | 0.108 mm | 0.006 |
+| Over the crest (the model: 1.743 m/s) | 1.757 m/s | 1.723 |
+| 60 mm onto the deck | 1.571 | 1.475 |
+
+- Over the crest it now keeps the slope's friction to the top (before, the lifted rims lost it, and it crossed faster than the model).
+- The Fractal75 is unchanged (0.13 rad/s): its pack rides the crest.
+
+### Off the bottom of each slide onto the floor
+
+From rest on the top bed (the slide) and in the trough (the tube), motors off.
+
+| | Before: the end's edge in the hull | R4 | Off the end, before / R4 | Lands |
+|---|---|---|---|---|
+| Air65, the slide | **2.78 mm** | 0.00 | 1.312 / 1.263 m/s | inverted before, **upright** now |
+| Air65, the tube | **3.13 mm** | 0.00 | 1.253 / 1.199 m/s | inverted before, **upright** now |
+| Fractal75, the slide | -5.08 (clear) | -5.08 | 1.095 / 1.095 | upright |
+| Fractal75, the tube | -7.86 (clear) | -7.86 | 1.097 / 1.097 | ends up -0.91 both |
+
+### The tests (`ramp-hull.test.mjs`, new; ramp-sides sections 4 and 5)
+
+| Check (Air65) | R4 | Hull ramps off (m-nohull) | Ramp top answered up (m-uphit) |
+|---|---|---|---|
+| 1. The crest: omega's change in a tick at most 1 rad/s | 0.41 | **3.31 FAIL** | **3.31 FAIL** |
+| 2. Each slide's end edge at most 0.5 mm in the hull, upright | 0.00, upright | **2.74 / 3.12, inverted FAIL** | 0.00, **inverted FAIL** |
+| 3. At rest across a 20 mm ramp beam between the rims (0, 4, 8 deg): the CG as on the box twin, omega 0.1 rad/s, under 1 mm moved | 10.00 mm over, as the twin | **-18 mm (the beam through the hull) FAIL** | ok |
+| 4. A ramp's high-end corner into the hull from the side at 2 m/s (10, 20, 30 deg): its edges at most 0.5 mm in the hull | -0.03 | **8.7 to 12 FAIL** | ok |
+
+- **ramp-sides section 4's criterion changed:** from R4 the hull holds a duct off a lip's corner in 3 of the 18 poses, the box twin's as the ramp's (15 of 18 reached, as a box 15). The check is now: no rim more than 0.5 mm in, and every pose the box's corner reaches, the ramp's reaches.
+
+### R3's two unseparated pieces (Ryan: a test and a broken build for each before R4 is done)
+
+**The corners' slopes: separated** (ramp-sides section 5, new). A ramp 1 m long, 20 and 30 degrees, its high end's corner met diagonally under the ramp at 1 m/s, the top rims 1 or 3 mm under the corner's bottom, yawed 0 to 75 degrees, 0 and 20 mm off the corner's line. Within the corner's reach the underside is lower than at the corner, so only a corner point that takes the rim's height against the sloped plane sees the rim in it.
+
+| Air65, the rims' deepest | R4 | Slopes at 0 (m-noslope, 463ea688) |
+|---|---|---|
+| 20 deg, 1 mm under (bound 0.5 mm) | **0.00** | **6.23 FAIL** |
+| 30 deg, 1 mm under (bound 5 mm) | 3.74 | **8.97 FAIL** |
+| 30 deg, 3 mm under (bound 5 mm) | 4.64 | **9.05 FAIL** |
+
+- **Found, open:** at 30 degrees R4 still lets a top rim 3.7 to 4.6 mm in. The deepest point is an arc of the top rim past the side face and over the sloped bottom, 16 to 33 mm in from the high end. The rim's side point (at the duct's x) is under the bottom there, and its point furthest into the slope is outside the side face. Only the corner's points look at that arc, and only near the corner. The same gap shows in ramp-hull section 4 as information: an arc of a bottom rim under a sloped top, just past the side face, 2.8 to 3.9 mm in (0.3 mm on the box twin). It is a ramp's sloped side edge (a side face meeting a sloped top or bottom), which nothing answers as an edge. R3 had it before R4 (the same 4.64 mm on 735cd55f). R4 did not cause it.
+- At a sloped ramp's low end, a bottom rim just above the corner's top went **10 to 22 mm** in on R3 (735cd55f) and with the hull's ramps off; R4's hull holds it to **1.5 to 3.5 mm**. That is the same open gap, reached from the top.
+
+**A ramp's bottom as a level: not separable, and at rest it cannot be.**
+- **The argument:** the T-join's miss needs the rim's wall-ward point buried past the wall's face where the face is a seam, with the quad pressed into the wall. For a bottom that point must be the rim's highest against the deck, so the quad leans away from the wall (or the deck's bottom slopes down to the wall more steeply than the lean). Then the thrust's push is away from the wall, and a deck sloping down to the wall pushes away from it too: nothing presses the quad on the wall. With the lean into the wall, the wall-ward point is under the deck's bottom and an ordinary side point answers it.
+- **The probes, R4 and the bottoms skipped (m-nobottom, c2708b9a), Air65:**
+  - pressed up under a deck sloping 0, 15 and 30 degrees down to a ramp wall (ending at its face, and running under it), leaned 0.15 and 0.3 rad into the wall, at 1.25 and 1.5 times the hover's duty, 2 s: 24 poses, the same numbers on both builds (at most 0.00 mm past the face). The quad comes to rest with the rim and the canopy both on the underside and the rim's wall-ward point on the line where the deck meets the wall.
+  - 972 flights up into that line (0, 15 and 30 degrees, both deck ends, leaned -0.3, 0 and 0.3 rad, 1 to 3 m/s at 30 and 60 degrees up, aimed 1 mm either side of the line): at most 0.00 mm past the face on both builds.
+- **Kept, as a box's bottom is kept.** It is a cheap plane test and no existing map has a ramp. Your call whether to drop it.
+
+### Caps
+
+- `HULL_BOXES` 4 (shared by boxes and ramps, ramps after boxes): **never full on a ramp map.** A trapping build (it stops on any hull contact dropped while the map has ramps, 18a0de1d) ran world-ramp, ramp-slide, ramp-seams, ramp-sides and ramp-hull, both quads: no trap.
+- R3's own caps are unchanged by R4 (it lists no new near solids).
+
+### The full replay, the cost, run-all
+
+- **The replay on R4** (wasm c5f5de5e, base `../sim-core-v010`, the new fixture): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (8.1 min).
+  - The controls: the 1-ulp mass differs at tick 1, box 10 moved 1 um differs at tick 2169, a ramp 1 km away is identical.
+- **The cost** (`tools/tickcost.mjs`, Air65, the median of 8 alternating rounds, run twice, quiet machine: no other session's node tests before or after either run): **all 12 maps are within the 2 us budget.**
+
+| Map | At rest on the floor | Open air | On a box top |
+|---|---|---|---|
+| Backyard | +0.18, +0.19 | +0.07, +0.18 | -0.39, +0.28 |
+| Bando | +0.50, +0.25 | +0.74, +0.64 | +0.76, +0.52 |
+| Depot | +0.59, +0.32 | **+1.05**, +0.76 | +0.57, +0.91 |
+| Garage | -0.47, -0.04 | +0.07, +0.11 | +0.02, +0.23 |
+| Gym | +0.22, +0.16 | +0.26, +0.28 | +0.45, +0.46 |
+| House | +0.49, +0.43 | +0.46, +0.56 | **+1.07**, +0.59 |
+| Living room | +0.47, +0.05 | +0.22, +0.20 | +0.34, +0.33 |
+| Office | +0.21, +0.14 | +0.23, +0.23 | +0.35, +0.47 |
+| Rig | +0.04, +0.20 | +0.19, +0.16 | +0.16, +0.39 |
+| Room | -0.01, +0.06 | +0.19, +0.14 | +0.24, +0.36 |
+| Trainer | +0.09, -0.32 | +0.16, +0.16 | +0.21, +0.52 |
+| Warehouse | +0.23, +0.07 | +0.26, +0.21 | +0.44, +0.48 |
+
+  - us a tick against v010, the two runs. The worst cell is **+1.07 us** (the House on a box top, the first run; +0.59 in the second), and Depot open air +1.05 / +0.76.
+  - **Up from R3** (worst +0.42, open air at most +0.33): the big maps' open air rose about 0.4 us. With no ramps the hull's only new work is two `rampCount` tests, so it is most likely how the larger `world.c` compiles. Inside the budget; not chased.
+- **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`, the new fixture): **all 32 passed, 2 skipped as marked.** ramp-seams now prints 1.48 m/s on the deck (R3: 1.57; the model at the crest 1.74) and 1.20 m/s out of the tube (R3: 1.25).
+
+**Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).
+
+**Open for the owner:** a ramp's sloped side edges (the 4.6 mm above); whether to keep a ramp's bottom as a level; the run-all.mjs apostrophe fix on `contact/v010-bounce` (R4 did not touch that branch, so it is still due there, in its own commit).
