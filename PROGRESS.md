@@ -8875,7 +8875,7 @@ He also asked whether the replay can fail, and for the full replay before R1 is 
 - **R0's 88 "sessions" were the full replay, not a quick pass.** Each session configures once and flies its flights back to back: 199 for crash x4, 38 raw. That is 10,428 flights, against the plan's 8,800 runs.
 - **The 1-um control was weak on today's maps.** It raised one box's top, the first top the sweep aimed at.
   - On the Depot, the House and the Bando that left the run identical, because no flight met that top.
-  - The control now moves, 1 um on all three axes, the first box a CONTACT event names (found by a run of the same flights). It differs at the tick of that touch on all 12 current maps, where the take-off was the first touch on each map tried.
+  - The control now moves, 1 um on all three axes, the first box a CONTACT event names (found by a run of the same flights). It differs at or before the tick of that touch on all 12 current maps. The first touch was the take-off on 9 of them and a box top in the sweep on 3 (the Rig, the Garage, the Room).
   - The 1-ulp mass differs at tick 1, and a ramp 1 km away stays identical: 36 of 36 controls as expected.
 
 ### What R1 does
@@ -8913,7 +8913,10 @@ He also asked whether the replay can fail, and for the full replay before R1 is 
 | **The open slide** (34-30-25-21-15 deg, 6.3 m), friction 0.2 (the airframe's): from the top, exit speed and time, sim / model | **1.31 / 1.37 m/s (-3.8 %)**, 3.55 / 3.39 s | 1.09 / 1.17 m/s (about -7 %) |
 | The same, the slide's own friction 0.1 | **2.13 / 2.17 m/s (-2.0 %)**, 2.84 / 2.79 s | 1.88 / 1.93 m/s (-2.6 %) |
 | Placed dead every 0.1 m and across each bend (65 spots), at 0.2 and 0.1 | accelerates at all 65 (least gain from 0.15 to 0.4 s: 0.137 m/s at 0.2, just past the 15 deg bend); never stalls; all leave the end; no crash | the same (least 0.133) |
-| Powered entry, armed at idle, onto the 30 deg bed at 2, 3, 4 m/s, 0-9 deg into it (up to 0.63 m/s in, under the law's 0.76 cutoff) | no hop (0.00 mm), nothing off the slope | the same |
+| Powered entry (armed, throttle at idle; not thrust) onto the 30 deg bed, parallel to it, at 2, 3, 4 m/s, 0-9 deg into it (the speed into the slope measured at the touch, every one under the law's 0.76 cutoff) | no hop (0.00 mm), nothing off the slope | the same |
+| The same arriving level (30 deg off the bed) or 12 deg nose-down or nose-up of it, 3 deg into it (the rims land one by one; no speculative rows on ramps until R5) | armed at the touch, no crash, no hop | armed, no crash; level: hops of 0.2-0.6 mm at up to 0.04 m/s |
+| Placed off the centreline (rims 1 cm from a lip) and yawed 45 deg, 11 spots x 5 poses, at 0.2 and 0.1 | all 55 accelerate, never stall, leave the end | the same |
+| Sliding sideways into a lip at 0.5 m/s (information) | 1 lip contact; leaves the end at 1.27 m/s (1.31 centred); the rim points hold exactly at the lip face, and the duct's side between them goes up to 5.3 mm into the lip until R3 (side points against ramps) | the same; 6.6 mm |
 | 4 m/s at 20 deg into it (1.37 m/s): the law's bounce, so the hop measure is not blind | 17.8 mm hop, 0.516 m/s off against the law's 0.569 | 20.3 mm, 0.523 |
 
 The sim runs a few percent under the point model. It has four rims, its rotation, and a 1-2 % loss at each bend that the model leaves out.

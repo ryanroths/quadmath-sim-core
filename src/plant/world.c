@@ -1,7 +1,7 @@
 /*
  * World: a floor, axis-aligned boxes and trigger volumes, the ground-clearance
- * query, and contact; ramps (v0.10.0) are stored beside the boxes, read by
- * nothing yet. Geometry arrives quantised (integer micrometres, module
+ * query, and contact; ramps (v0.10.0) are stored beside the boxes and met by
+ * the footprint's points (the ramp plan's R1; see scRamp_t). Geometry arrives quantised (integer micrometres, module
  * frame) through the ABI, so every host builds the same world.
  *
  * Contact and clearance are ports of quadmath's sim.html hooks (onSubstep
