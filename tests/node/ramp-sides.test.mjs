@@ -29,7 +29,13 @@
 //     built: where the wall and the floor span the same length, a duct
 //     resting on the floor cannot bury its wall-ward point in the floor, and
 //     the Playground's tube and slide joins all do). A layout that breaks
-//     this needs them.
+//     this needs them;
+//   - driven diagonally into a ramp's vertical corner at 1 m/s (a lip's low
+//     end at mid-height and with the top rims 3 mm under its top, where the
+//     top's slope matters; the tube mouth's wall end over the tray), yawed 0
+//     to 75 degrees and 0 or 20 mm off the corner's line: every pose reaches
+//     it, no rim point more than 0.5 mm in, the same solid as a box beside it
+//     (R3d's corner points; without them a duct went 18 mm in).
 //
 //   node tests/node/ramp-sides.test.mjs [wasm]
 //
@@ -172,6 +178,62 @@ console.log("3. the layout: walls standing above a ramp's top stop at its ends")
   }
   if (process.env.SIDES_JOINS) console.log(joins.map((j) => `    ${j}`).join('\n'));
   check(bad === 0 && joins.length > 0, `${joins.length} walls stand on a ramp's top (the tube's walls and troughs, the slide's lips), none past its ends`);
+}
+
+// ---- 4. a ramp's vertical corner (R3d)
+console.log("4. driven diagonally into a ramp's vertical corner (a lip's end, the tube mouth's wall), against the same solid as a box");
+{
+  // Depth inside ramp r (the least of its faces' distances; above 0 inside).
+  const rampIn = (r, p) => {
+    const cr = 1 - r.axis, t = angleOf(r), top = topAt(r, p[r.axis]);
+    return Math.min(p[r.axis] - r.min[r.axis], r.max[r.axis] - p[r.axis], p[cr] - r.min[cr], r.max[cr] - p[cr],
+      (top - p[2]) * Math.cos(t), (p[2] - top + r.thick) * Math.cos(t));
+  };
+  const corners = [
+    // part, the corner (module x, y), the way in (unit, across the floor), the heights: [label, CG z]
+    { part: 'SLIDE/lipN5', at: (r) => [r.max[0], r.min[1]], into: [-Math.SQRT1_2, Math.SQRT1_2],
+      heights: (r, q) => [['mid-height', topAt(r, r.min[1]) - r.thick / 2],
+        ['top rims 3 mm under its top', topAt(r, r.min[1]) - 0.003 + q.v('hullBelow') - q.v('ductHeight')]] },
+    { part: 'TUBE/trayE', at: (r) => [r.min[0], r.max[1]], into: [Math.SQRT1_2, -Math.SQRT1_2],
+      heights: (r, q) => [['mid-height over the tray', (topAt(r, r.min[0]) + topAt(ramps.find((x) => x.part === 'TUBE/tray'), r.min[0])) / 2]] },
+  ];
+  for (const q of quads) {
+    for (const k of corners) {
+      const r = ramps.find((x) => x.part === k.part);
+      const others = ramps.filter((x) => x !== r && Math.max(x.min[0] - r.max[0], r.min[0] - x.max[0], x.min[1] - r.max[1], r.min[1] - x.max[1]) < 0.2);
+      const twin = { min: [r.min[0], r.min[1], Math.min(r.topAtMin, r.topAtMax) - r.thick], max: [r.max[0], r.max[1], Math.max(r.topAtMin, r.topAtMax)], id: r.id };
+      const boxWorld = { floorZ: 0, boxes: [...world.boxes, twin], ramps: world.ramps.filter((x) => x.id !== r.id) };
+      const [cx, cy] = k.at(r);
+      for (const [hl, zc] of k.heights(r, q)) {
+        const res = { ramp: -Infinity, box: -Infinity };
+        let unreached = 0, cases = 0;
+        for (const yaw of [0, 15, 30, 45, 60, 75]) for (const off of [-0.02, 0, 0.02]) for (const kind of ['ramp', 'box']) {
+          const c = await SimCore.load(wasm, { trace: false });
+          c.configure({ diff: q.diff, plant: q.air, world: kind === 'ramp' ? world : boxWorld });
+          c.step(50);
+          const d = c.plantDerived.arm * Math.SQRT2 + q.v('ductOuterRadius') + 0.03;
+          // Arrive at the corner's height: thrown up so the top of the arc is there.
+          const T = d / 1.0, g = 9.80665;
+          const side = [-k.into[1], k.into[0]];
+          const pos = [cx - k.into[0] * d + side[0] * off, cy - k.into[1] * d + side[1] * off, zc - g * T * T / 2];
+          c.teleport({ pos, quat: [Math.cos(yaw * D / 2), 0, 0, Math.sin(yaw * D / 2)], vel: [k.into[0], k.into[1], g * T] });
+          let worst = -Infinity;
+          for (let t = 0; t < 150; t++) {
+            c.step(1);
+            for (const { p } of rimPoints(c, q, c.state)) if (others.every((x) => rampIn(x, p) < -0.0001)) worst = Math.max(worst, rampIn(r, p));
+          }
+          res[kind] = Math.max(res[kind], worst);
+          if (kind === 'ramp') {
+            cases++;
+            if (worst < -0.0005) unreached++;
+          }
+        }
+        const line = `${q.name} ${k.part}'s corner, ${hl}, yawed 0-75 deg, 0 and 20 mm off its line, 1 m/s: the rims at most ${(res.ramp * 1e3).toFixed(2)} mm in (as a box: ${(res.box * 1e3).toFixed(2)}); ${cases - unreached} of ${cases} reached it`;
+        if (q.name === 'Air65') check(res.ramp <= 0.0005 && unreached === 0, line);
+        else console.log(`  info ${line}`);
+      }
+    }
+  }
 }
 
 console.log(failures ? `ramp-sides: ${failures} FAILED` : 'ramp-sides: PASS');

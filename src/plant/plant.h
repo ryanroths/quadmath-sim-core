@@ -280,17 +280,26 @@ void sc_world_set_side_reach(double metres);
 // for the ducts' side points this tick; returns how many.
 int sc_world_near(const double lo[3], const double hi[3]);
 // Those boxes' vertical edges (module frame: x, y, bottom z, top z, the two
-// faces' outward normals along x and y, +-1, and the box's size across each
-// of those faces) that reach between zlo and
+// faces' outward normals along x and y, +-1, the box's size across each of
+// those faces, and the top's and bottom's slope along x and along y, 0 for a
+// box) that reach between zlo and
 // zhi within reach (m) of centre across the floor, each with the face mask of
 // those faces; up to max, returns how many.
 // The tops (+1) and bottoms (-1) of those boxes between zlo and zhi
 // (module-frame heights, m), each height and kind once, in order; up to max.
 int sc_world_near_levels(double zlo, double zhi, double levels[], int kinds[], int max);
 #define SC_WORLD_EDGE_CAP 256
-int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][8], int masks[],
+int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10], int masks[],
                         int max);
-// Whether edge e of the last sc_world_near_edges is the solid's corner at a
+// The vertical corners of the ramps sc_world_near found (R3d), as
+// sc_world_near_edges gives the boxes' (bottom and top z at the corner, the
+// slopes those planes rise at along x and y); up to max, returns how many.
+// They are numbered after the last sc_world_near_edges' in sc_world_edge_open.
+#define SC_WORLD_RAMP_EDGE_CAP 64
+int sc_world_near_ramp_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10],
+                             int masks[], int max);
+// Whether edge e of the last sc_world_near_edges (then the last
+// sc_world_near_ramp_edges, numbered after them) is the solid's corner at a
 // module-frame point by it (neither face a seam there).
 bool sc_world_edge_open(int e, const double at[3]);
 // Whether a module-frame point is strictly inside a box.

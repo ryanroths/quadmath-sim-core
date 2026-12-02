@@ -2066,7 +2066,13 @@ static __attribute__((noinline)) void nearRampsIn(const double lo[3], const doub
 // The sloped ramps sc_world_near found: each one's top normal (module frame),
 // the way into its sloped bottom from below, once per distinct slope; up to
 // max. A duct's top rim meets a sloped underside (a tube's roof) at its point
-// furthest that way (plant.c).
+// furthest that way (plant.c). Slopes within SLOPE_SAME_RAD of one already
+// listed are the same slope: the layout's millimetres make a trough's walls
+// 0.04 degrees off its floor, which took a third slot at the tube's joints
+// and dropped a slope there; the rim point found for the one listed is within
+// R (1 - cos 0.01) = 1 um of the other's deepest.
+#define SLOPE_SAME_COS 0.99995       // cos(SLOPE_SAME_RAD), SLOPE_SAME_RAD 0.01
+
 int sc_world_near_slopes(double n[][3], int max)
 {
     int count = 0;
@@ -2078,7 +2084,7 @@ int sc_world_near_slopes(double n[][3], int max)
         const double m[3] = { -r->n[2], -r->n[0], r->n[1] };
         bool seen = false;
         for (int j = 0; j < count && !seen; j++) {
-            seen = n[j][0] == m[0] && n[j][1] == m[1] && n[j][2] == m[2];
+            seen = n[j][0] * m[0] + n[j][1] * m[1] + n[j][2] * m[2] > SLOPE_SAME_COS;
         }
         if (!seen) {
             memcpy(n[count++], m, sizeof(m));
@@ -2147,8 +2153,11 @@ int sc_world_near(const double lo[3], const double hi[3])
 // post's corners past the cap); up to max (at most SC_WORLD_EDGE_CAP).
 static int edgeBox[SC_WORLD_EDGE_CAP];
 static int edgeSides[SC_WORLD_EDGE_CAP][2];
+static int boxEdgeCount;                // the last sc_world_near_edges' count: the ramps' corners follow
+static int rampEdgeRamp[SC_WORLD_RAMP_EDGE_CAP];
+static int rampEdgeFaces[SC_WORLD_RAMP_EDGE_CAP][2];
 
-int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][8], int masks[],
+int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10], int masks[],
                         int max)
 {
     int n = 0;
@@ -2182,10 +2191,67 @@ int sc_world_near_edges(const double centre[3], double reach, double zlo, double
             edges[n][5] = -sx;
             edges[n][6] = (b->max[2] - b->min[2]) / WS;     // the box's size across the x face
             edges[n][7] = (b->max[0] - b->min[0]) / WS;     // and across the y face
+            edges[n][8] = 0;                                // a box's top and bottom are level
+            edges[n][9] = 0;
             masks[n] = FACE_BIT(0, sx) | FACE_BIT(2, sz);
             edgeBox[n] = nearList[at];
             edgeSides[n][0] = sx;
             edgeSides[n][1] = sz;
+            n++;
+        }
+    }
+    boxEdgeCount = n;
+    return n;
+}
+
+// The ramps' vertical corners (R3d): a ramp's four, at its footprint's
+// corners, from the bottom to the top there. Its top and bottom slope, so a
+// corner carries their slope along x and along y (the plant takes a rim's
+// height against those planes where it is: the corner's span alone is off by
+// up to R tan(theta), 15 mm at 40 degrees), and the span is widened by the
+// slope times reach for the zlo..zhi test. A corner whose face is a seam (a
+// wall's end against the next segment's, a lip's end against the next lip's)
+// is kept: its faces are tested where the plant's point is
+// (sc_world_edge_open), so a step between two segments' tops is a corner.
+int sc_world_near_ramp_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10],
+                             int masks[], int max)
+{
+    int n = 0;
+    if (max > SC_WORLD_RAMP_EDGE_CAP) {
+        max = SC_WORLD_RAMP_EDGE_CAP;
+    }
+    for (int at = 0; at < nearRampCount && n < max; at++) {
+        const int ri = nearRamps[at];
+        const scRamp_t *r = &ramps[ri];
+        // Module x is world -z, module y world -x, module z world y: the
+        // top's rise along module x (sax z) or y (sax x) is -k.
+        const double slopeX = r->sax == 2 ? -r->k : 0, slopeY = r->sax == 0 ? -r->k : 0;
+        const double lean = (fabs(slopeX) + fabs(slopeY)) * reach;
+        for (int c = 0; c < 4 && n < max; c++) {
+            const int sx = c & 1 ? 1 : -1, sz = c & 2 ? 1 : -1;     // world x and z sides
+            const double w[3] = { sx > 0 ? r->max[0] : r->min[0], 0, sz > 0 ? r->max[2] : r->min[2] };
+            const double top = rampTopAt(r, w);
+            if (!(top / WS + lean >= zlo && (top - r->thick) / WS - lean <= zhi)) {
+                continue;
+            }
+            if (!(hypot(-w[2] / WS - centre[0], -w[0] / WS - centre[1]) <= reach)) {
+                continue;
+            }
+            edges[n][0] = -w[2] / WS;
+            edges[n][1] = -w[0] / WS;
+            edges[n][2] = (top - r->thick) / WS;
+            edges[n][3] = top / WS;
+            edges[n][4] = -sz;
+            edges[n][5] = -sx;
+            edges[n][6] = (r->max[2] - r->min[2]) / WS;     // the ramp's size across the x face
+            edges[n][7] = (r->max[0] - r->min[0]) / WS;     // and across the y face
+            edges[n][8] = slopeX;
+            edges[n][9] = slopeY;
+            masks[n] = FACE_BIT(0, sx) | FACE_BIT(2, sz);
+            rampEdgeRamp[n] = ri;
+            // Its faces: the end or side at world x's sx, and at world z's sz.
+            rampEdgeFaces[n][0] = r->sax == 0 ? (sx > 0 ? 1 : 0) : (sx > 0 ? 3 : 2);
+            rampEdgeFaces[n][1] = r->sax == 2 ? (sz > 0 ? 1 : 0) : (sz > 0 ? 3 : 2);
             n++;
         }
     }
@@ -2235,6 +2301,11 @@ bool sc_world_edge_open(int e, const double at[3])
 {
     double cp[3];
     mod2world(at, cp);
+    if (e >= boxEdgeCount) {
+        const int k = e - boxEdgeCount;     // a ramp's corner (R3d)
+        return !rampCovered(rampEdgeRamp[k], rampEdgeFaces[k][0], cp)
+               && !rampCovered(rampEdgeRamp[k], rampEdgeFaces[k][1], cp);
+    }
     const scBox_t *b = &boxes[edgeBox[e]];
     const int sides[2][2] = { { 0, edgeSides[e][0] }, { 2, edgeSides[e][1] } };
     for (int f = 0; f < 2; f++) {

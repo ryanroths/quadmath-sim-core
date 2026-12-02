@@ -9063,3 +9063,71 @@ The plan had a ramp's top and bottom join the level points (a rim's point just a
 - **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`): **all 31 passed, 2 skipped as marked**, with ramp-sides new.
 
 **Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).
+
+## 2026-12-02 | Phase 2 | Ramps, R3 part 2: a ramp's vertical corners; R3's caps counted (not released)
+
+Layout 62ec3c696c83.
+
+### What it does
+
+- **A ramp's four vertical corners are edge points, as a box's are** (`sc_world_near_ramp_edges`), listed after the boxes' edges.
+  - They have their own budget: `NEAR_RAMP_EDGES` 64 listed and `RAMP_EDGE_POINTS` 16 tried a tick, so a box map's edges, its caps and its order are as before.
+  - A corner whose face is a seam (a wall's end against the next segment's, a lip's end against the next lip's) stays listed. `sc_world_edge_open` tests its two faces at the plant's point (`rampCovered`), so a step between two segments' tops is still a corner.
+- **A ramp's top and bottom slope,** so each corner carries their slopes along x and y (0 for a box's edge).
+  - The plant takes a rim's height against those planes where it is: the height less the slopes times its distance from the corner. A box's edge runs the lines as before.
+  - The rim's height test is widened by the slopes times 2 R.
+  - An underside's depth is taken across the sloped bottom.
+- **Slopes within 0.01 rad of one already listed are the same slope** (`sc_world_near_slopes`). The layout's millimetres put the trough's walls 0.04 degrees off its floor. That took a third slot near the trough and dropped a slope on about 90 ticks of each run down the tube (`NEAR_SLOPES` is 2). The rim point found for the listed slope is within 1 um of the other's deepest.
+
+### The tests (ramp-sides section 4; crash x4, motors off, rims as their real circles)
+
+| Driven diagonally at 1 m/s into a ramp's vertical corner, yawed 0 to 75 degrees, 0 and 20 mm off its line (18 poses each), against the same solid as a box | Air65 | As a box | R3 part 1 |
+|---|---|---|---|
+| lipN5's low end, mid-height | **0.00 mm**, 18 of 18 reached | 0.00 | **17.97 mm** |
+| lipN5's low end, the top rims 3 mm under its top | **0.00**, 18 of 18 | 0.00 | 17.97 |
+| The tube mouth's wall end (trayE) over the tray | **0.00**, 18 of 18 | 0.00 | 17.97 |
+
+- **Fractal75:** 0.04 mm in each case, the same as its box twin.
+- **No test separates the slopes:** a build with every corner's slope 0 passes all three.
+  - All three corners are low ends with the rims inside the corner's own span.
+  - Where a slope would add points, near a corner's top, the face of least penetration is the top, and the rims answer a top, not an edge point.
+  - The slopes stay as the plan has them (on a box map they add nothing).
+- **Unchanged:** ramp-seams (on the deck at 1.57 m/s; a joint hit at most 0.092 m/s slower than its twin; down the tube 1.25 and 1.23 grazing), ramp-slide, world-ramp, and ramp-sides sections 1 to 3.
+
+### The caps at the ramps (plan section 7 D; a counting build, scratch)
+
+The runs:
+- down the tube from the trough: centred, grazing each wall, and yawed 45 degrees at 0.5 m/s into each wall;
+- down the open slide: centred, and 0.3 m off centre either side;
+- out of the tube's mouth;
+- into the corners of lipN5, lipS5 and trayE.
+
+That is 139,200 ticks with both quads.
+
+| Cap | Reached |
+|---|---|
+| `NEAR_EDGES` 128, `EDGE_POINTS` 16 (boxes') | never |
+| `NEAR_RAMP_EDGES` 64, `RAMP_EDGE_POINTS` 16 | never (at most 1 corner listed, 2 points tried) |
+| `NEAR_SLOPES` 2 | before the fix 893 ticks with 3; after it never (2 at most) |
+| `NEAR_LEVELS` 8, `HULL_BOXES` 4 | never (ramps are in neither yet: levels not built, the hull R4) |
+
+**No CONTACT event from a wall's buried face:** in the ten runs down the tube, the only wall events were one first touch of the trough's wall in each run sent at a wall (none centred). There were none from the segments' walls, their ends at the joints or their buried bottoms.
+
+### The full replay, the cost, run-all
+
+- **The replay on R3** (wasm 7d9b659c): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (7.8 min).
+  - The controls, on the backyard: the 1-ulp mass differs at tick 1, box 10 moved 1 um differs at tick 2169, and a ramp 1 km away is identical.
+
+- **The cost** (`tools/tickcost.mjs`, Air65, the median of 8 alternating rounds, quiet machine): all 12 maps are within the 2 us budget.
+  - The worst cells are +0.62 us: the Depot at rest on the floor (35.48 to 36.09) and the House on a box top. The Depot's open air is +0.55 and its box top +0.13.
+  - Four maps (office, rig, room, warehouse) were measured again because another session's tests started mid-run. Their reruns are within +0.31.
+  - A 16-round Depot run of this build before the slope fix gave +0.69 / +0.49 / +0.05.
+
+- **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`): **all 31 passed, 2 skipped as marked**.
+
+**Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic, and the scratch and worktree builds of this source gave the same hash); the browser A/B (the owner: later).
+
+### Not done in R3 (plan section 7 D)
+
+- **The powered climb up the bore** from the mouth, scripted on sim time. It needs the flight scripting the trick test (R6) builds.
+- **Level points against a ramp's top (R3c):** not built, as part 1 says, with the layout checked for the one join that would need them.

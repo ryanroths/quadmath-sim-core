@@ -54,7 +54,9 @@
 #define NEAR_SLOPES 2               // sloped undersides (a tube's roof) a top rim is tried against, a tick
 #define LEVEL_EPS 2e-5              // m past a top or bottom: past world.c's 5 um seam window
 #define NEAR_EDGES 128              // vertical edges of the boxes near the quad looked at, a tick
-#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES)
+#define NEAR_RAMP_EDGES 64          // and of the ramps (R3d: their own budget, so a box map's are as before)
+#define RAMP_EDGE_POINTS 16         // duct sides into a ramp's vertical corner, a tick
+#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES + RAMP_EDGE_POINTS)
 // The points, the ducts' side points, the points the points' push carried
 // into the solid, up to SC_HULL_HOLD hold points for each hull contact, the
 // points again after the hull's push.
@@ -1267,15 +1269,35 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                 }
             }
         }
-        double edges[NEAR_EDGES][8];
-        int edgeMask[NEAR_EDGES];
-        const int edgeCount = sc_world_near_edges(p, derived[PD_ARM] * sqrt(2.0) + reach, zlo, zhi, edges, edgeMask,
-                                                  NEAR_EDGES);
-        int tried = 0;
-        for (int e = 0; e < edgeCount && tried < EDGE_POINTS; e++) {
-            for (int i = 0; i < SC_MOTOR_COUNT && tried < EDGE_POINTS; i++) {
-                for (int rim = 0; rim < DUCT_RIMS && tried < EDGE_POINTS; rim++) {
-                    if (edges[e][3] < rimLo[i][rim] || edges[e][2] > rimHi[i][rim]) {
+        // A ramp's vertical corner (R3d) is one too, after the boxes' and with
+        // its own budget: met diagonally, a duct went 18 mm into a lip's end
+        // (12.8 mm, R / sqrt 2, before its centre reached the corner and
+        // anything answered). A ramp's top and bottom slope: a rim's height is
+        // taken against those planes where it is (edges' slopes, 0 for a box).
+        double edges[NEAR_EDGES + NEAR_RAMP_EDGES][10];
+        int edgeMask[NEAR_EDGES + NEAR_RAMP_EDGES];
+        const double edgeReach = derived[PD_ARM] * sqrt(2.0) + reach;
+        const int boxEdges = sc_world_near_edges(p, edgeReach, zlo, zhi, edges, edgeMask, NEAR_EDGES);
+        const int edgeCount = boxEdges + sc_world_near_ramp_edges(p, edgeReach, zlo, zhi, edges + boxEdges,
+                                                                  edgeMask + boxEdges, NEAR_RAMP_EDGES);
+        int tried = 0, triedRamp = 0;
+        for (int e = 0; e < edgeCount; e++) {
+            int *const used = e < boxEdges ? &tried : &triedRamp;
+            const int budget = e < boxEdges ? EDGE_POINTS : RAMP_EDGE_POINTS;
+            if (*used >= budget) {
+                if (e < boxEdges) {
+                    e = boxEdges - 1;       // the boxes' budget spent: on to the ramps'
+                    continue;
+                }
+                break;
+            }
+            const bool sloped = edges[e][8] != 0 || edges[e][9] != 0;
+            // A rim's points past both faces are within 2 R of the corner:
+            // the planes there are off the corner's span by up to this.
+            const double lean = sloped ? (fabs(edges[e][8]) + fabs(edges[e][9])) * 2 * reach : 0;
+            for (int i = 0; i < SC_MOTOR_COUNT && *used < budget; i++) {
+                for (int rim = 0; rim < DUCT_RIMS && *used < budget; rim++) {
+                    if (edges[e][3] + lean < rimLo[i][rim] || edges[e][2] - lean > rimHi[i][rim]) {
                         continue;           // above or below the rim
                     }
 
@@ -1296,7 +1318,16 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                                                -edges[e][4] * uy[0], reach);
                     const scWave_t py = waveOf(-edges[e][5] * (p[1] + centre[i][rim][1] - edges[e][1]), -edges[e][5] * ux[1],
                                                -edges[e][5] * uy[1], reach);
-                    const scWave_t pz = waveOf(p[2] + centre[i][rim][2], ux[2], uy[2], reach);
+                    // Its height over the corner's bottom and top planes,
+                    // brought back to the corner along their slope (for a
+                    // box, its height).
+                    const scWave_t pz =
+                        sloped ? waveOf(p[2] + centre[i][rim][2]
+                                            - edges[e][8] * (p[0] + centre[i][rim][0] - edges[e][0])
+                                            - edges[e][9] * (p[1] + centre[i][rim][1] - edges[e][1]),
+                                        ux[2] - edges[e][8] * ux[0] - edges[e][9] * ux[1],
+                                        uy[2] - edges[e][8] * uy[0] - edges[e][9] * uy[1], reach)
+                               : waveOf(p[2] + centre[i][rim][2], ux[2], uy[2], reach);
                     // The rim must reach past both faces' planes (a tilted
                     // rim's centre can be beside one face and the edge more
                     // than R off, and still cut the corner: dropped by a
@@ -1338,8 +1369,13 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                                 at[g] = cand[k];
                             }
                         }
-                        if (rim && past[0] > -1e-12 && past[1] > -1e-12 && z - edges[e][2] > deepest[2]) {
-                            deepest[2] = z - edges[e][2];
+                        // (Under a sloped bottom, across it: the height
+                        // times its cosine.)
+                        const double overBottom = sloped ? (z - edges[e][2]) / sqrt(1 + edges[e][8] * edges[e][8]
+                                                                                        + edges[e][9] * edges[e][9])
+                                                         : z - edges[e][2];
+                        if (rim && past[0] > -1e-12 && past[1] > -1e-12 && overBottom > deepest[2]) {
+                            deepest[2] = overBottom;
                             at[2] = cand[k];
                         }
                     }
@@ -1361,7 +1397,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                         continue;           // a seam of a wall in pieces: inside the wall, not a corner
                     }
                     const double face[3] = { f == 0 ? edges[e][4] : 0, f == 1 ? edges[e][5] : 0, f == 2 ? -1 : 0 };
-                    tried++;
+                    (*used)++;
                     const int c = contacts;
                     bool added;
                     flags |= sideContact(body, sc_world_face_bit(face) | SC_WORLD_EDGE_FLAG, p, v, q, omW, p0, q0, dt,
