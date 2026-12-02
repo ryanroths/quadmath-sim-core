@@ -761,8 +761,17 @@ static bool insideAnother(int skip, const double p[3])
             return true;
         }
     }
-    // And any ramp (R2): a box face against a ramp is a seam, as against a box.
-    return rampCount > 0 && insideRamp(-1, p);
+    return false;
+}
+
+// insideAnother, or inside a ramp (R2): where a seam is judged (covered,
+// crossedInside, an exposed top, an open corner, and the ramps' own), a box
+// face against a ramp is a seam as against a box. insideAnother itself stays
+// the boxes' alone: with the ramps in its body a tick on the Depot (1,543
+// boxes, no ramps) took 3.5 % longer at rest and 6.1 % in open air.
+static __attribute__((noinline)) bool insideSolid(int skip, const double p[3])
+{
+    return insideAnother(skip, p) || (rampCount > 0 && insideRamp(-1, p));
 }
 
 // A sample along a face kept on the face's own rectangle: beyond its edge it
@@ -833,7 +842,7 @@ static bool covered(int skip, const double cp[3], int ax, int side, double plane
             q[ax] = plane + side * PAST_WU;
             q[t0] = alongFace(b, t0, cp[t0] + s0 * PAST_WU);
             q[t1] = alongFace(b, t1, cp[t1] + s1 * PAST_WU);
-            if (!insideAnother(skip, q)) {
+            if (!insideSolid(skip, q)) {
                 return false;
             }
         }
@@ -863,9 +872,9 @@ static bool crossedInside(int skip, const double start[3], const double end[3], 
             q[ax] = plane + side * PAST_WU;
             q[t0] = start[t0] + f * (end[t0] - start[t0]) + s0 * PAST_WU;
             q[t1] = start[t1] + f * (end[t1] - start[t1]) + s1 * PAST_WU;
-            inside = inside && insideAnother(skip, q);
+            inside = inside && insideSolid(skip, q);
             q[ax] = plane - side * PAST_WU;
-            open = open && !insideAnother(-1, q);
+            open = open && !insideSolid(-1, q);
         }
     }
     return inside || open;
@@ -1023,7 +1032,7 @@ static bool rampCovered(int ri, int f, const double cp[3])
     for (int s0 = -1; s0 <= 1; s0 += 2) {
         for (int s1 = -1; s1 <= 1; s1 += 2) {
             rampPast(r, f, base, s0 * PAST_WU, s1 * PAST_WU, q);
-            if (!insideAnother(-1, q)) {
+            if (!insideSolid(-1, q)) {
                 return false;
             }
         }
@@ -1056,11 +1065,11 @@ static bool rampCrossedInside(int ri, int f, const double start[3], const double
             for (int a = 0; a < 3; a++) {
                 q[a] = x[a] + (t0[a] * s0 + t1[a] * s1 + n[a]) * PAST_WU;
             }
-            inside = inside && insideAnother(-1, q);
+            inside = inside && insideSolid(-1, q);
             for (int a = 0; a < 3; a++) {
                 q[a] -= 2 * n[a] * PAST_WU;
             }
-            open = open && !insideAnother(-1, q);
+            open = open && !insideSolid(-1, q);
         }
     }
     return inside || open;
@@ -1168,7 +1177,7 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
                 for (int a = 0; a < 3; a++) {
                     above[a] = cp[a] + n[a] * (depth + PAST_WU);
                 }
-                top = !insideAnother(-1, above) && !rampCovered(ri, 4, cp);
+                top = !insideSolid(-1, above) && !rampCovered(ri, 4, cp);
             }
             bool inner = false, crossedIn = false;
             if (began) {
@@ -1214,7 +1223,7 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
                     }
                 }
             }
-            if (!insideAnother(-1, q)) {
+            if (!insideSolid(-1, q)) {
                 continue;
             }
         }
@@ -1557,7 +1566,7 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
                     // of two boxes standing on this top).
                     const double above[3] = { cp[0], plane + PAST_WU, cp[2] };
                     const bool top = ax == 1 && side > 0 && start[1] >= b->max[1] - ON_FACE_WU
-                                     && !insideAnother(i, above) && !covered(i, cp, ax, side, plane);
+                                     && !insideSolid(i, above) && !covered(i, cp, ax, side, plane);
                     bool inner = false, crossedIn = false;
                     if (began) {
                         if (covered(i, cp, ax, side, plane)) {
@@ -1606,11 +1615,11 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
                     }
                 }
                 if (freeAx < 0) {
-                    open = !insideAnother(i, q);
+                    open = !insideSolid(i, q);
                 } else {
                     for (int sd = -1; sd <= 1 && !open; sd += 2) {
                         q[freeAx] = cp[freeAx] + sd * PAST_WU;
-                        open = !insideAnother(i, q);
+                        open = !insideSolid(i, q);
                     }
                 }
                 if (open) {
@@ -2648,6 +2657,11 @@ bool sc_world_inside(const double pos[3])
 {
     double cp[3];
     mod2world(pos, cp);
+    // The ramps first, then the boxes' walk as its own tail: written the other
+    // way round, a tick on the Depot (no ramps) took 3 % longer.
+    if (rampCount > 0 && insideRamp(-1, cp)) {
+        return true;
+    }
     return insideAnother(-1, cp);
 }
 
