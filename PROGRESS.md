@@ -9131,3 +9131,77 @@ That is 139,200 ticks with both quads.
 
 - **The powered climb up the bore** from the mouth, scripted on sim time. It needs the flight scripting the trick test (R6) builds.
 - **Level points against a ramp's top (R3c):** not built, as part 1 says, with the layout checked for the one join that would need them.
+
+## 2026-12-02 | Phase 2 | Ramps, R3 part 3: level points against a ramp's top and bottom (R3c); part 1's claim withdrawn (not released)
+
+Layout 62ec3c696c83.
+
+### Part 1 was wrong about R3c
+
+Part 1 left R3c unbuilt, saying a duct resting on a floor that spans its wall's length cannot bury its wall-ward point. That is wrong.
+- **Why its probes missed it:** they met the wall in the air or bounced off it. The 128 re-posed ones held the condition (the wall-side rim's wall-ward point at the face, under the top) in one pose.
+- **The control that shows it:** M4's T-join (plant-world: a table against a wall in two pieces, the quad leaned 0.52 rad into the wall at a press, 3 s), with the boxes as ramps. Above the table the duct went **1.11 mm** past the wall's face. As boxes it stays at 0.00 mm, and as boxes without their level points it goes 1.17 mm.
+- **Why:**
+  - The wall's face under the table's top is a seam, so nothing answers a rim's wall-ward point there.
+  - The rest of the rim, above the top, goes past the face.
+  - That holds whether the table ends at the wall's face or runs under the wall.
+- **The Playground's own joins** (floor2 against both tube walls, bed1/lipN1, bed3/lipS3; leaned 0.3, 0.52 and 0.8 rad at the same press): **no miss before R3c or after it.** That proves little:
+  - the quad stays pressed there only 134 to 520 ms on slopes of 25 to 34 degrees (it slides or tips off);
+  - the wall-ward point was under the top 0 to 79 ms (at most 0.13 mm past the face).
+- **ramp-sides section 3's layout guard is gone.** Part 1 says it is there.
+
+### What it does
+
+- **A ramp's top and bottom are levels, as a box's** (`sc_world_near_ramp_levels`, after the boxes' levels).
+  - They are planes: the top's unit normal and its measure along it, the bottom's less the thickness.
+  - Each plane and kind is listed once: a wall's bottom on its floor's is the same plane.
+  - A plane is listed when its height within the rims' reach of the quad is in the rims' height span.
+- **For each rim that crosses a plane** (its measure along the normal, a wave like a rim's height), the crossing just past it furthest toward each wall normal is a side point, as for a box's top or bottom.
+- **Its own budget:** `NEAR_RAMP_LEVELS` 8 planes and `RAMP_LEVEL_POINTS` 64 points a tick (two planes at a joint, 8 rims, 4 walls). A box map's levels, their caps and their order are as before.
+
+### The tests (ramp-sides section 3; crash x4, rims as their real circles)
+
+Each pose leans the quad into a ramp wall standing at a ramp table, at a hover's duty, for 2 s. Every Air65 pose was on the wall at least 1,857 ms, with a rim's wall-ward point under the table's top at the face at least 1,613 ms.
+
+| The rims more than 1 mm above the table, past the wall's face, leaned 0.65 and 0.8 rad | Air65 | Before R3c | The top taken as level at the quad (mutation) |
+|---|---|---|---|
+| Flat, the wall in two pieces (M4's T-join as ramps) | **0.00 mm** | **1.01, 0.98** | 0.00 |
+| 10 degrees up along the wall, the table ending at the wall's face (a slide bed at its lip) | **0.00** | **1.95, 1.91** | **1.75, 1.74** |
+| The same, the table running under the wall (a tube floor) | **0.00** | **1.95, 1.91** | **1.75, 1.74** |
+| The tube's way round (up along x, the wall on -y), under the wall | **0.00** | **1.95, 1.91** | **1.75, 1.74** |
+
+- **The tube's way catches a sign slip** in the plane's x term (a mutation): it alone fails (1.95, 1.91).
+- **The Fractal75 (information):** **14.8 to 16.1 mm** past the face before R3c, 0.00 after.
+
+**Not separated:** a ramp's bottom. A top rim under a deck at a wall did not miss in any build, before R3c or after, as boxes or as ramps. The poses tried were M4's slab and deck presses leaned 0.2 to 0.8 rad, and the wall side up 0.2 to 0.6 rad at 0.3 and 1 m/s in. The bottoms stay, as a box's do.
+
+**Unchanged:** ramp-sides sections 1, 2 and 4, ramp-slide, ramp-seams and world-ramp.
+
+### The caps at the ramps (plan section 7 D)
+
+Counted again on a counting build made from a clean copy of this source. The part 2 count's scratch tree was later reused for a control build, so these counts replace its table. The runs are part 2's: 139,200 ticks with both quads.
+
+| Cap | Reached |
+|---|---|
+| `NEAR_RAMP_LEVELS` 8 | never (at most 2 planes) |
+| `RAMP_LEVEL_POINTS` | never over 32 (the Fractal75 up the tube from the mouth: two planes, 4 rims, 4 walls), so 64, not 32 |
+| `NEAR_EDGES` 128, `EDGE_POINTS` 16 (boxes') | never |
+| `NEAR_RAMP_EDGES` 64, `RAMP_EDGE_POINTS` 16 | never (at most 1 corner listed) |
+| `NEAR_SLOPES` 2 | never (2 at most) |
+| `NEAR_LEVELS` 8, `HULL_BOXES` 4 | never |
+
+No CONTACT event came from a wall's buried face.
+
+### The full replay, the cost, run-all
+
+- **The replay on R3c** (wasm 735cd55f): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (7.7 min).
+  - The controls, on the backyard: the 1-ulp mass differs at tick 1, box 10 moved 1 um differs at tick 2169, and a ramp 1 km away is identical.
+
+- **The cost** (`tools/tickcost.mjs`, Air65, the median of 8 alternating rounds, quiet machine: no other session's tests before, during or after): **all 12 maps are within the 2 us budget.**
+  - The worst cell is **+0.42 us**, the Warehouse on a box top (24.80 to 25.21).
+  - Open air is at most +0.33 (Bando), at rest on the floor at most +0.21 (Bando).
+  - The Living room and the Trainer are at most +0.28 and +0.35. Part 2's numbers for them may have been disturbed (another session's tests started during that run), and they were not measured again then.
+
+- **run-all** (`WEBFPV_DIR=D:/webfpv-upstream node tests/run-all.mjs --quick`): **all 31 passed, 2 skipped as marked**.
+
+**Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).

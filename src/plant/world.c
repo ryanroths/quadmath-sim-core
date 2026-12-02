@@ -2294,6 +2294,55 @@ int sc_world_near_levels(double zlo, double zhi, double levels[], int kinds[], i
     return n;
 }
 
+// The tops (+1) and bottoms (-1) of the ramps sc_world_near found (R3c), as
+// planes (module frame: the top's unit normal and its measure along it, the
+// bottom's that less its thickness along the normal), each plane and kind
+// once, in the order found; up to max. Those within the rims' height: the
+// plane's height at centre, plus or minus its rise over reach (m), against
+// zlo..zhi. A rim's point just past one, furthest toward a wall, is a side
+// point (plant.c), as a box's top or bottom: a ramp table against a wall
+// left a duct 1 to 2 mm into the wall above the table (the Fractal75 16 mm).
+#define LEVEL_SAME_M 1e-9            // m: the same plane (a wall's bottom on its floor's)
+#define LEVEL_SAME_N 1e-12         // and the same normal, component by component (the layout's rounding)
+
+int sc_world_near_ramp_levels(const double centre[3], double reach, double zlo, double zhi, double planes[][4],
+                              int kinds[], int max)
+{
+    int n = 0;
+    for (int at = 0; at < nearRampCount && n < max; at++) {
+        const scRamp_t *r = &ramps[nearRamps[at]];
+        const double m[3] = { -r->n[2], -r->n[0], r->n[1] };
+        // A point on the top: world (min x, top, min z), in the module frame.
+        const double w[3] = { r->min[0], 0, r->min[2] };
+        const double top = rampTopAt(r, w);
+        const double d = (m[0] * -w[2] + m[1] * -w[0] + m[2] * top) / WS;
+        const double rise = hypot(m[0], m[1]) / m[2] * reach;
+        for (int k = 1; k >= -1 && n < max; k -= 2) {
+            const double dk = k > 0 ? d : d - m[2] * r->thick / WS;
+            const double z = (dk - m[0] * centre[0] - m[1] * centre[1]) / m[2];
+            if (!(z + rise >= zlo && z - rise <= zhi)) {
+                continue;
+            }
+            bool seen = false;
+            for (int j = 0; j < n && !seen; j++) {
+                seen = kinds[j] == k && fabs(planes[j][0] - m[0]) <= LEVEL_SAME_N
+                       && fabs(planes[j][1] - m[1]) <= LEVEL_SAME_N && fabs(planes[j][2] - m[2]) <= LEVEL_SAME_N
+                       && fabs(planes[j][3] - dk) <= LEVEL_SAME_M;
+            }
+            if (seen) {
+                continue;
+            }
+            planes[n][0] = m[0];
+            planes[n][1] = m[1];
+            planes[n][2] = m[2];
+            planes[n][3] = dk;
+            kinds[n] = k;
+            n++;
+        }
+    }
+    return n;
+}
+
 // Whether edge e (of the last sc_world_near_edges) is a corner of the solid
 // at a module-frame point by it: neither of its faces is a seam there (the
 // edges of a wall in pieces, along their seam, are inside the wall).

@@ -22,14 +22,23 @@
 //   - grazing a tube wall (yawed 20 degrees, 0.4 m/s into it, 1.5 m/s down
 //     the tube): no rim point more than 0.5 mm into the wall, and the rims
 //     reached it (before R3: 1.7 mm in);
-//   - the layout has no T-join a level point would be needed at: no wall (a
-//     ramp or a box) stands above a ramp's top and runs past that ramp's
-//     end. Box tops get level points (a rim's point just above a table's
-//     top, against the wall the table stands at); ramp tops do not (R3c, not
-//     built: where the wall and the floor span the same length, a duct
-//     resting on the floor cannot bury its wall-ward point in the floor, and
-//     the Playground's tube and slide joins all do). A layout that breaks
-//     this needs them;
+//   - a ramp table against a ramp wall (a T-join), the quad leaned 0.65 and
+//     0.8 rad into the wall at a hover's duty, its wall-side ducts resting on
+//     the table at the wall for 2 s: flat with the wall in two pieces (the
+//     M4 T-join, as ramps), and 10 degrees up along the wall with the table
+//     ending at the wall's face (a slide's bed at its lip) or running under
+//     the wall (a tube's floor), and the tube's way round (up along x, the
+//     wall on -y; a sign slip in the plane's x term fails it alone): no rim
+//     point more than 1 mm above the table more than 0.5 mm past the wall's
+//     face, each pose pressed on the wall
+//     with a rim's wall-ward point under the table's top (where the wall's
+//     face is a seam, so nothing answers that point). A rim's point just
+//     above the ramp's top, furthest toward the wall, is a side point (R3c,
+//     as a box top's level points; without them 1.0 mm flat and 1.9 mm on
+//     the slope, the Fractal75 15 to 16 mm; taking the top as level at the
+//     quad, 1.7 mm on the slope). The Fractal75's numbers are information.
+//     A ramp's bottom is a level too (a top rim under a deck at a wall), as
+//     a box's; no pose tried separates it (none missed before R3c);
 //   - driven diagonally into a ramp's vertical corner at 1 m/s (a lip's low
 //     end at mid-height and with the top rims 3 mm under its top, where the
 //     top's slope matters; the tube mouth's wall end over the tray), yawed 0
@@ -148,36 +157,68 @@ for (const q of quads) {
   else console.log(`  info ${line}`);
 }
 
-// ---- 3. no T-join of a wall past a ramp top's end
-console.log("3. the layout: walls standing above a ramp's top stop at its ends");
+// ---- 3. a ramp table against a wall (R3c)
+console.log('3. leaned into a wall standing at a ramp table (a T-join; flat, and 10 deg up along the wall): the rims above the table against the wall');
 {
-  const E = 1e-6, joins = [];
-  // Each solid's top and bottom heights at u along a floor's slope axis.
-  const solids = [...ramps.map((r) => ({ part: r.part, min: r.min, max: r.max,
-    hiAt: (u, ax) => (ax === r.axis ? topAt(r, u) : Math.max(r.topAtMin, r.topAtMax)),
-    loAt: (u, ax) => (ax === r.axis ? topAt(r, u) : Math.min(r.topAtMin, r.topAtMax)) - r.thick })),
-  ...boxes.map((b, i) => ({ part: fx.boxes[i].part, min: b.min, max: b.max, hiAt: () => b.max[2], loAt: () => b.min[2] }))];
-  let bad = 0;
-  for (const f of ramps) {
-    const ax = f.axis, cr = 1 - ax;
-    for (const w of solids) {
-      if (w.part === f.part) continue;
-      // Footprints overlapping along the floor's slope, and overlapping or
-      // touching across it (a tube's wall stands on its floor's edge; a lip
-      // beside its bed).
-      if (!(w.min[ax] < f.max[ax] - E && w.max[ax] > f.min[ax] + E && w.min[cr] <= f.max[cr] + E && w.max[cr] >= f.min[cr] - E)) continue;
-      // Above the floor's top over the overlap, and reaching down to it.
-      const u0 = Math.max(w.min[ax], f.min[ax]), u1 = Math.min(w.max[ax], f.max[ax]);
-      if (![u0, u1].some((u) => w.hiAt(u, ax) > topAt(f, u) + E && w.loAt(u, ax) < topAt(f, u) + E)) continue;
-      joins.push(`${w.part} on ${f.part}`);
-      if (w.min[ax] < f.min[ax] - E || w.max[ax] > f.max[ax] + E) {
-        bad++;
-        console.log(`  ${w.part} stands above ${f.part}'s top and runs past its end (${w.min[ax].toFixed(3)}..${w.max[ax].toFixed(3)} against ${f.min[ax].toFixed(3)}..${f.max[ax].toFixed(3)})`);
+  // Each case: the wall's face at c (module axis 0 or 1) = face, the wall on
+  // its sgn side; the table's top rising along the other axis a.
+  const tjCases = [];
+  const flat = (x0, x1, y0, y1, z0, z1) => ({ min: [x0, y0], max: [x1, y1], axis: 0, topAtMin: z1, topAtMax: z1, thick: z1 - z0 });
+  // Flat: the M4 T-join (plant-world) as ramps, the wall in two pieces.
+  tjCases.push({ label: 'flat, the wall in two pieces', c: 0, sgn: 1, face: 2, slope: 0, along: -0.0128, top: () => 0.5,
+    ramps: [flat(1, 2, -1, 1, 0, 0.5), flat(2, 2.2, -1, 0, 0, 2), flat(2, 2.2, 0, 1, 0, 2)] });
+  // 10 degrees up along the wall (module y), the wall on +x: a table ending
+  // at the wall's face (a slide's bed at its lip), and one running under the
+  // wall (a tube's floor).
+  const t = Math.tan(10 * D), lo = -5, hi = 5, z0 = 0.5, rise = (u) => z0 + t * (u - lo);
+  for (const under of [false, true]) {
+    tjCases.push({ label: `10 deg up along the wall, the table ${under ? 'running under the wall' : "ending at the wall's face"}`, c: 0, sgn: 1, face: 2,
+      slope: 10, along: 2, top: (p) => rise(p[1]),
+      ramps: [{ min: [1, lo], max: [under ? 2.2 : 2, hi], axis: 1, topAtMin: z0, topAtMax: rise(hi), thick: 0.5 },
+        { min: [2, lo], max: [2.2, hi], axis: 1, topAtMin: z0 + 1.5, topAtMax: rise(hi) + 1.5, thick: 2 }] });
+  }
+  // The tube's way: 10 degrees up along module x, the wall on -y, the table running under it.
+  tjCases.push({ label: 'the tube\'s way (up along x, the wall on -y), the table running under the wall', c: 1, sgn: -1, face: -2,
+    slope: 10, along: 2, top: (p) => rise(p[0]),
+    ramps: [{ min: [lo, -2.2], max: [hi, -1], axis: 0, topAtMin: z0, topAtMax: rise(hi), thick: 0.5 },
+      { min: [lo, -2.2], max: [hi, -2], axis: 0, topAtMin: z0 + 1.5, topAtMax: rise(hi) + 1.5, thick: 2 }] });
+  const qAxis = (ax, ang) => [Math.cos(ang / 2), ax[0] * Math.sin(ang / 2), ax[1] * Math.sin(ang / 2), ax[2] * Math.sin(ang / 2)];
+  for (const q of quads) {
+    for (const k of tjCases) {
+      for (const lean of [0.65, 0.8]) {
+        const c = await SimCore.load(wasm, { trace: false });
+        c.configure({ diff: q.diff, plant: q.air, world: { floorZ: 0, boxes: [], ramps: k.ramps.map((r, i) => ({ ...r, id: i + 1 })) } });
+        c.step(50);
+        // On the slope (about the wall's normal axis: e_a x z), then leaned
+        // toward the wall about the body's z x d (the wall side down).
+        const a = 1 - k.c, d = [0, 0, 0], ea = [0, 0, 0];
+        d[k.c] = k.sgn;
+        ea[a] = 1;
+        const slopeAx = [ea[1], -ea[0], 0], leanAx = [-d[1], d[0], 0];
+        const quat = qMul(qAxis(slopeAx, k.slope * D), qAxis(leanAx, lean));
+        const above = (p) => p[2] - k.top(p);
+        const past = (p) => (p[k.c] - k.face) * k.sgn;
+        // The rims' wall-ward point 10 mm off the face, the lowest on the table.
+        const pos = [0, 0, 0];
+        pos[a] = k.along;
+        pos[k.c] = k.face - k.sgn * 0.01 - k.sgn * Math.max(...rimPoints(c, q, { pos, quat }).map(({ p }) => p[k.c] * k.sgn));
+        pos[2] = -Math.min(...rimPoints(c, q, { pos, quat }).map(({ p }) => above(p)));
+        c.teleport({ pos, quat });
+        c.motorOverride(-1, c.plantDerived.dutyHover);
+        let far = -Infinity, on = 0, buried = 0;
+        for (let n = 0; n < 2000; n++) {
+          c.step(1);
+          const pts = rimPoints(c, q, c.state).map(({ p }) => p);
+          for (const p of pts) if (above(p) > 0.001) far = Math.max(far, past(p));
+          if (pts.some((p) => Math.abs(past(p)) < 0.001 && above(p) > 0 && above(p) < 0.02)) on++;
+          if (pts.some((p) => past(p) > -0.001 && above(p) < 0)) buried++;
+        }
+        const line = `${q.name} ${k.label}, leaned ${lean} rad: the rims more than 1 mm above the table at most ${(far * 1e3).toFixed(2)} mm past the wall's face; on the wall ${on} ms, a wall-ward point under the top there ${buried} ms`;
+        if (q.name === 'Air65') check(far <= 0.0005 && on >= 1000 && buried >= 1000, line);
+        else console.log(`  info ${line}`);
       }
     }
   }
-  if (process.env.SIDES_JOINS) console.log(joins.map((j) => `    ${j}`).join('\n'));
-  check(bad === 0 && joins.length > 0, `${joins.length} walls stand on a ramp's top (the tube's walls and troughs, the slide's lips), none past its ends`);
 }
 
 // ---- 4. a ramp's vertical corner (R3d)

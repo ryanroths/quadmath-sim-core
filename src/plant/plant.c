@@ -51,12 +51,15 @@
 #define EDGE_POINTS 16              // duct sides into a box's vertical edge, a tick
 #define NEAR_LEVELS 8               // box tops and bottoms within the rims' height looked at, a tick
 #define LEVEL_POINTS 32             // duct sides just above a top or below a bottom, a tick
+#define NEAR_RAMP_LEVELS 8          // ramp tops and bottoms (planes) within the rims' height looked at, a tick
+#define RAMP_LEVEL_POINTS 64        // and duct sides just past one (R3c: their own budget, a box map's as before):
+                                    // two planes at a joint, 8 rims, 4 walls (the Playground's runs needed 32)
 #define NEAR_SLOPES 2               // sloped undersides (a tube's roof) a top rim is tried against, a tick
 #define LEVEL_EPS 2e-5              // m past a top or bottom: past world.c's 5 um seam window
 #define NEAR_EDGES 128              // vertical edges of the boxes near the quad looked at, a tick
 #define NEAR_RAMP_EDGES 64          // and of the ramps (R3d: their own budget, so a box map's are as before)
 #define RAMP_EDGE_POINTS 16         // duct sides into a ramp's vertical corner, a tick
-#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES + RAMP_EDGE_POINTS)
+#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES + RAMP_EDGE_POINTS + RAMP_LEVEL_POINTS)
 // The points, the ducts' side points, the points the points' push carried
 // into the solid, up to SC_HULL_HOLD hold points for each hull contact, the
 // points again after the hull's push.
@@ -1246,6 +1249,58 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                             continue;       // the rim does not reach past the top or bottom
                         }
                         for (int w = 0; w < WALL_NORMALS && made < LEVEL_POINTS; w++) {
+                            // Of the two crossings, the one further toward the wall.
+                            const double toward[3] = { -WALL_N[w][0], -WALL_N[w][1], -WALL_N[w][2] };
+                            const scWave_t pt = waveOf(0, dot3(toward, ux), dot3(toward, uy), reach);
+                            const double a = waveAt(&pt, cross[0]) >= waveAt(&pt, cross[1]) ? cross[0] : cross[1];
+                            const double body[3] = { centreBody[i][rim][0] + reach * cos(a),
+                                                     centreBody[i][rim][1] + reach * sin(a), centreBody[i][rim][2] };
+                            made++;
+                            const int c = contacts;
+                            bool added;
+                            flags |= sideContact(body, sc_world_face_bit(WALL_N[w]) | (rim ? under : 0), p, v, q, omW, p0,
+                                                 q0, dt, rw[c], normal[c], target[c], slip[c], &mu[c], pushAt[c], &added);
+                            if (added) {
+                                sidePush(pushAt[c], anyFloor || anyScrub, pushHi, pushLo);
+                                active[c] = true;
+                                spec[c] = pulse[c] = false;
+                                rowRim[c] = -1;
+                                contacts++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A ramp's top and bottom are levels too (R3c), after the boxes' and
+        // with their own budget: planes, so a rim's crossing is of its
+        // measure along the plane's normal, and the crossing further toward
+        // each wall is a side point as above. A ramp table against a wall
+        // left a duct 1 to 2 mm into the wall above the table (the Fractal75 16 mm).
+        {
+            double planes[NEAR_RAMP_LEVELS][4];
+            int kinds[NEAR_RAMP_LEVELS];
+            const int planeCount = sc_world_near_ramp_levels(p, derived[PD_ARM] * sqrt(2.0) + reach, zlo, zhi, planes,
+                                                             kinds, NEAR_RAMP_LEVELS);
+            double ux[3], uy[3];
+            if (planeCount > 0) {
+                static const double BX[3] = { 1, 0, 0 }, BY[3] = { 0, 1, 0 };
+                qRotate(q, BX, ux);
+                qRotate(q, BY, uy);
+            }
+            int made = 0;
+            for (int l = 0; l < planeCount && made < RAMP_LEVEL_POINTS; l++) {
+                const double *m = planes[l];
+                for (int i = 0; i < SC_MOTOR_COUNT && made < RAMP_LEVEL_POINTS; i++) {
+                    for (int rim = 0; rim < DUCT_RIMS && made < RAMP_LEVEL_POINTS; rim++) {
+                        const double at[3] = { p[0] + centre[i][rim][0], p[1] + centre[i][rim][1],
+                                               p[2] + centre[i][rim][2] };
+                        const scWave_t pd = waveOf(dot3(m, at), dot3(m, ux), dot3(m, uy), reach);
+                        double cross[2];
+                        if (waveCrossing(&pd, m[3] + kinds[l] * LEVEL_EPS, cross) != 2) {
+                            continue;       // the rim does not reach past the plane
+                        }
+                        for (int w = 0; w < WALL_NORMALS && made < RAMP_LEVEL_POINTS; w++) {
                             // Of the two crossings, the one further toward the wall.
                             const double toward[3] = { -WALL_N[w][0], -WALL_N[w][1], -WALL_N[w][2] };
                             const scWave_t pt = waveOf(0, dot3(toward, ux), dot3(toward, uy), reach);

@@ -288,6 +288,12 @@ int sc_world_near(const double lo[3], const double hi[3]);
 // The tops (+1) and bottoms (-1) of those boxes between zlo and zhi
 // (module-frame heights, m), each height and kind once, in order; up to max.
 int sc_world_near_levels(double zlo, double zhi, double levels[], int kinds[], int max);
+// The tops (+1) and bottoms (-1) of the ramps sc_world_near found (R3c), as
+// planes: the top's unit normal (module frame) and the plane's measure along
+// it; those whose height within reach (m) of centre across the floor is
+// between zlo and zhi, each plane and kind once; up to max, returns how many.
+int sc_world_near_ramp_levels(const double centre[3], double reach, double zlo, double zhi, double planes[][4],
+                              int kinds[], int max);
 #define SC_WORLD_EDGE_CAP 256
 int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10], int masks[],
                         int max);
