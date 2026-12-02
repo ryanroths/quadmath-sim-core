@@ -34,6 +34,11 @@ const SC_ERR_BAD_ARG = -1, SC_ERR_FULL = -3;
 
 // ---- the key and the fixture
 assert.deepEqual([...WORLD_KEYS], ['floorZ', 'boxes', 'triggers', 'ramps'], 'WORLD_KEYS');
+// The owner's rule: name the layout version a test ran on (the fixture's
+// layoutVersion, layout.json's geometry stamp; regenerate the fixture from
+// layout.json with scripts/export-playground.mjs before testing).
+assert.match(fx.layoutVersion || '', /^[0-9a-f]{12}$/, 'the fixture names its layout version');
+console.log(`world-ramp: the Playground fixture, layout ${fx.layoutVersion}`);
 assert.ok(ramps.length >= 30, `the Playground fixture has its ramps (${ramps.length})`);
 for (const r of fx.ramps) {
   const m = r.module;

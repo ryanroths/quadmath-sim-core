@@ -198,6 +198,7 @@ const crossMid = (beds[0].min[1 - SA] + beds[0].max[1 - SA]) / 2;
 const bends = profile.slice(1).map((p) => p[0]);
 const pgBoxes = fx.boxes.map((b) => ({ min: b.um.slice(0, 3).map((x) => x / 1e6), max: b.um.slice(3, 6).map((x) => x / 1e6), id: b.id }));
 const pgRamps = (mu) => fx.ramps.map((r) => ({ ...r.module, id: r.id, ...(mu != null && r.part.startsWith('SLIDE/') ? { friction: mu } : {}) }));
+console.log(`(the Playground fixture: layout ${fx.layoutVersion})`);
 console.log(`3. the open slide: ${beds.length} beds (${profile.map((p) => p[2].toFixed(0)).join(', ')} deg), ${hEnd.toFixed(2)} m along, bends at ${bends.map((b) => b.toFixed(2)).join(', ')} m`);
 
 async function slideFrom(q, h0, mu, { cross = 0, yaw = 0 } = {}) {

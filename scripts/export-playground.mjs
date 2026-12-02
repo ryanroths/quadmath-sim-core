@@ -16,6 +16,12 @@
 // the page's to set (omitted here: the airframe's floorFriction). Ids are
 // the core list's indices, unique across boxes and ramps.
 //
+// The owner's rule (2026-12-01): the layout file is the single source; any
+// session building from it regenerates before testing and names the layout
+// version it used. layout.json's layout_version (12 hex of a sha256 over its
+// geometry only, so colour-only edits leave it) is recorded as layoutVersion,
+// beside the file's sha256 (which moves on palette edits too).
+//
 // This file is part of quadmath-sim-core, GPL-3.0-or-later. See LICENSE.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -58,8 +64,13 @@ layout.core.forEach((c, id) => {
     });
   }
 });
+if (!/^[0-9a-f]{12}$/.test(layout.layout_version || '')) {
+  console.error('layout.json has no layout_version (12 hex)');
+  process.exit(1);
+}
 const out = {
   map: 'playground',
+  layoutVersion: layout.layout_version,
   source: `QuadMath Playground layout.json (sha256 ${createHash('sha256').update(text).digest('hex')}), its core list`,
   count: boxes.length,
   boxes,
@@ -68,4 +79,4 @@ const out = {
 };
 const file = new URL('../tests/fixtures/maps/playground.json', import.meta.url);
 writeFileSync(file, `${JSON.stringify(out)}\n`);
-console.log(`playground: ${boxes.length} boxes, ${ramps.length} ramps`);
+console.log(`playground: layout ${layout.layout_version}, ${boxes.length} boxes, ${ramps.length} ramps`);
