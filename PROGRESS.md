@@ -9320,3 +9320,125 @@ From rest on the top bed (the slide) and in the trough (the tube), motors off.
 **Not run:** B1, the byte-exact builds (`--quick`; the WSL builds are deterministic); the browser A/B (the owner: later).
 
 **Open for the owner:** a ramp's sloped side edges (the 4.6 mm above); whether to keep a ramp's bottom as a level; the run-all.mjs apostrophe fix on `contact/v010-bounce` (R4 did not touch that branch, so it is still due there, in its own commit).
+
+## 2026-12-02 | Phase 2 | Ramps, R4b: a ramp's sloped side edges (not released)
+
+Layout 64d917e730ed. Ryan's rule (2026-12-02): fly onto the open slide over each lip and into the tube's trough and tray walls on the real map; if any rim goes more than 1 mm in, or any entry kicks harder than a clean box edge at the same speed, fix the sloped side edges before R5.
+
+### The measurement that decided it (R4, c5f5de5e)
+
+The probe (scratch `edgeprobe.mjs`): 15 walls (the slide's 10 lips, the tube's 2 trough walls and the tray's 2 walls) and a box wall for reference; 2 and 4 m/s, powered at a hover's duty and dead; in square and turned 40 degrees either way along the wall; the lowest point 3 mm under to 30 mm over the wall's top where it crosses; yaw 0 and 45; both quads. The depth is a rim's deepest point (32 a rim) inside a ramp over the crossing (until the CG is past the wall, the quad turns back, or 400 ms). The kick is omega's largest change in a tick.
+
+- **The tube's trough and tray walls: clean.** 0.00 mm in every entry; kicks 16 to 39 rad/s, a face strike's.
+- **The slide's lips: not clean.** 805 of 1920 entries more than 1 mm in, by the face the deepest point is nearest:
+  - past the side (a sloped side edge): up to 11.7 mm;
+  - under the top by the side (within 6 mm of it): up to 4.4 mm;
+  - under the top inside: up to 10.8 mm. This is the footprint: a level rim over a slope dips under it exactly as it does under a box top tilted the same (15 deg 1.37 mm, 30 deg 2.65 mm on both).
+- **The kicks:** above the box edge's at the same speed in 7 of the 8 groups (quad, speed, powered).
+- **So the rule triggered.** The box wall itself is not clean on that measure (9 of 96 entries over 1 mm, up to 7.35 mm, all tumbling after the hit).
+
+### What R4b does
+
+- **A sloped side edge's own points** (`sc_world_near_ramp_sides`, `NEAR_RAMP_SIDES` 16 sides a tick, `RAMP_SIDE_POINTS` 16 points). A sloped side edge is where a side along the slope meets the sloped top or bottom. A level rim crossing it has an arc that is under the top and past the side, which no side point reaches: the rim's point furthest toward the side is at the duct's place along the slope, over the top there.
+  - **The push.** In the rim's plane, the side and the sloped top make a corner, as R3d's vertical corner does. Of the rim's points inside (past the side, under the top, over the bottom, within the side's span), the deepest past each face among the points past the other two is the push through that face that takes the whole rim out.
+  - **The face.** The pass picks the face the inside point crossed this tick (its start-of-tick depths; the latest crossing wins). If the point was already inside at the tick's start, it takes the lesser of the side's and the bottom's pushes.
+    - Out through the top stays the footprint's, as on a box top.
+    - With the least push instead, at 15 degrees the top's push was always the smaller one, so the top was chosen and left to the footprint, and the rim went 3 mm in.
+    - With the top allowed as a fallback, a rim that came down on a 15 degree side edge sank 2.5 mm, where on a box's edge it stopped at 1.
+  - **Seams.** A seam (another solid against that face at the point) is skipped, as the corners' points do.
+- **Weighed through the chosen face only** (`SC_WORLD_SLOPE_FLAG`, world.c `rampsAt`): the sloped top and bottom are not weighed against it. Weighed, the top won at the side's own boundary and nothing answered.
+- **A sloped ramp's vertical corner points weigh their chosen face alone too** (the same flag, only on edges whose slopes are not 0; a box's edges have slopes 0, so the box path is unchanged).
+  - Weighed as a level, the sloped bottom's shallower push won at the point, came out deeper than the side-point reach, and went unanswered. Top rims under a 30 degree high end went 3.7 and 4.6 mm in.
+  - This was R4's "found, open" item.
+- **A rim the corner's points took is the corner's.** If R3d's corner points took a rim this tick on the same ramp, this pass leaves that rim alone.
+  - Taken by both, the two pushes threw a quad straight back off a lip's low end, and held top rims off a high end's underside by 0.6 to 0.8 mm (3 poses of section 4 and 2 of section 5 unreached).
+  - Deferring whenever a corner was merely in reach was wrong: the corner's points look only at rims near the corner's heights. A rim 50 mm along the side was answered by neither and went 4.3 mm in.
+
+### The tests (ramp-sides; Air65 checked, the Fractal75 information)
+
+| Check | R4b (bce5c193) | No sloped-side pass | Corner points without the slope flag | world.c without the slope flag | Corner deferral off | Deferral by reach (9471b7b) |
+|---|---|---|---|---|---|---|
+| 4. A lip's and the tray wall's vertical corners: as the box twin (15 of 18 reached) | ok | ok | ok | ok | **12 of 18 FAIL** (3 corners) | ok |
+| 5. Under a high end, 20 deg and 30 deg, top rims 1 or 3 mm under the corner's bottom: at most 0.5 mm (the 30 deg bound was 5 mm) | 0.00, 18 of 18 | ok | **3.74 / 4.64 FAIL** | **3.74 / 4.64 FAIL** | **16 of 18 reached FAIL** | ok |
+| 6. Level into a sloped side (15, 25, 34 deg, both ways), the near point 0.5 to 4 mm over the top: at most 1 mm past the side in the first 15 ms, 90 % touched | 0.60 mm, 108 of 108 | **4.26 FAIL** | ok | **4.26 FAIL** | ok | ok |
+| 6. The same 50 mm from either end | 0.18 mm, 96 of 96 | **4.26 FAIL** | **4.22 FAIL** | **4.26 FAIL** | ok | **4.26 FAIL** |
+
+- Section 6 is new; a box wall met with the rim over its top gives 1.22 mm by the same measure.
+  - R4 per angle was 3.41 / 3.95 / 4.26 mm (15 / 25 / 34 deg); R4b gives 0.60 / 0.41 / 0.07.
+  - It samples 360 points a rim: the arc under the top can be shorter than the 32 points' spacing, and with 32 points 23 flights the pass stopped at once counted as never touching.
+- Section 4's criterion is unchanged (as the box twin).
+- ramp-hull section 4 (information until now): the arc of a bottom rim under a sloped top past the side, 2.8 to 3.9 mm on R4, is 0.26 mm at 10 deg, the box twin's 0.26.
+- world-ramp, ramp-slide, ramp-seams and ramp-hull print R4's numbers otherwise.
+
+### Real map after R4b (the same probe, bce5c193)
+
+| By class, lip entries more than 1 mm in (of 1920) | R4 | R4b |
+|---|---|---|
+| Past the side (a sloped side edge) | 173, up to 11.71 mm | 50, up to 2.99 |
+| Under the top by the side | 310, up to 4.38 | 112, up to 3.51 |
+| Under the top inside (the footprint's dip) | 322, up to 10.82 | 369, up to 5.89 |
+| All lip entries over 1 mm | 805 | 531 |
+
+- **Paired by pose against R4:** 498 entries shallower and 93 deeper (by more than 0.2 mm; the worst +3.4 mm).
+  - The deeper ones are flights whose path changed. The pass caught a graze R4 missed: one is 0.34 mm in at the touch, where R4's 32 points showed it 0.87 mm off. After it the quad came down on the lip's top, where the deepest point is the footprint's dip of a tilted quad.
+  - The build without the pass reproduces R4 exactly on those poses.
+- **The kicks:** group maxima, lips against the box at the same speed.
+
+| Quad | 2 m/s dead | 2 m/s powered | 4 m/s dead | 4 m/s powered |
+|---|---|---|---|---|
+| Air65 | 57.7 vs 51.4 | 48.5 vs 41.5 | 102.3 vs 100.5 | 94.9 vs 85.2 |
+| Fractal75 | 46.4 vs 47.0 | 39.9 vs 40.5 | 93.5 vs 99.4 | 88.1 vs 85.8 |
+
+  - 5 groups of 8 are above the box (R4: 7). Paired by pose against the box, about as many entries kick more than the box as on R4 (104 to 137 a group, R4 101 to 136).
+  - **Paired by pose against R4, the kicks did not improve.** More entries kick harder than softer by more than 1 rad/s in 6 of 8 groups: 379 against 249 in all (harder 59, 42, 54, 65, 39, 38, 42, 40; softer 19, 24, 22, 32, 30, 50, 25, 47). Only the group maxima came down.
+- **The trough and tray walls:** still 0.00 mm in every entry.
+
+### Not clean: what is left, and why
+
+- **A rim plowing into a rising top at speed.** The worst left is the Air65 at 4 m/s, turned 40 deg up the lip's 15 deg rise, its lowest point 3 mm under the top: 2.99 mm.
+  - On the touch tick, the pass takes the rim out through the side by the corner's push. That push is the deepest point past the side among those under the top: 4.08 mm, against 0.76 through the top. It throws the quad into a roll.
+  - The next tick, the rim's inside arc came under the top latest. Out through the top is the footprint's, and the footprint's points are not on that arc, so nothing answers it.
+  - After that the overlap is older than the tick, and a side point only creeps it out.
+- **Tried and not taken: the pass answering through the top too** (with the crossing rule, and with the least of the three pushes). Every one of those poses came out at 0.00, and so did section 6.
+  - A side point is frictionless, though. Taken through a ramp's top, the quad at rest across a ramp beam crept 2.2 and 4.0 mm in 5 s (ramp-hull section 3, 4 and 8 deg).
+  - The T-join test's pressed poses lost their precondition (a wall-ward point under the table's top: 0 ms).
+  - Answering an edge's arc through the top needs a contact with the top's friction, as the footprint's rows have. That is not a side point.
+- **The footprint's dip, as a box top's** (the class "under the top inside"): a level rim over a slope dips under it as under a box top tilted the same. Known limit, unchanged: at 30 deg the same 2.65 mm on a ramp as on a box.
+- **A ramp's bottom as a level:** kept, untestable (Ryan, 2026-12-02); see R4.
+- **Caps:** `NEAR_RAMP_SIDES` 16. The most sloped sides within 8 cm of any point on the Playground is 8 (at a tube joint by its east wall; an upper bound that ignores heights).
+
+### The cost creep (R3 +0.42 to R4 +1.07 us): the ramp hull's body in the tick
+
+Measured on a quiet machine, 2026-12-02, quadmath 0fcd79e's 12 maps, `tools/tickcost.mjs`.
+- The first batch was quiet-checked before and after only.
+- The later runs had total CPU sampled every 5 s; one with another core busy is set aside.
+- One core is about 6 % of this machine's 16.
+
+- **Real: about 0.2 to 0.3 us, on the big maps.** R3 against R4 directly, 16 alternating rounds:
+  - Depot open air +0.20 us, sampled (its last three maps disturbed and set aside);
+  - +0.29 in the first batch;
+  - House +0.18 / +0.08, Bando +0.12 / +0.05, the small maps +0.08 or less.
+- **The rest is the measure.** The worst cell is the largest of 36 medians, and it moves between runs of the same two builds:
+  - A/A (v010 against itself, sampled quiet): a box top up to -1.06 us (Warehouse), the Depot's floor -0.49.
+  - v010 against R3: worst +0.62 sampled; +0.61 and +0.76 in the first batch. R3's report said +0.42.
+  - v010 against R4: worst +0.90 sampled; +1.09 and +1.70 in the first batch. R4's report said +1.07. The +1.70 is Bando open air, which the other runs give as +0.39 to +0.83.
+- **What the creep tracks: whether `hullRamps`' body sits in `sc_step`**, the wasm function the whole tick runs in.
+  - **R4 with only `hullRamps` called through a volatile function pointer**, so that it stays out of line and nothing else changes. Sampled, 16 rounds, the run repeated clean:
+    - against R4, Depot open air -0.41 us, floor -0.40, box top -0.54; House about -0.3, Bando about -0.3; no cell higher;
+    - against R3, 35 of the 36 cells lower (Depot open air -0.19; the Rig's box top +0.18).
+  - **The ramp hull compiled out:** Depot open air -0.25 and -0.17 against R4.
+  - **Not the helpers' inlining.** With the ramp hull calling them too, `hullPush`, `hullKeep`, `holdPick` and `hullFaces` went out of line, at two callers each. Forced inline, Depot open air -0.08 against R4 (noise).
+  - **Not world.c's size.** The pointer build has R4's `world.c` plus three lines.
+  - **A confound:** the pointer build is also 0.03 to 0.1 us cheaper than R3 on the small maps, where R4 had no creep. Its `sc_step` is 1.6 KB smaller than R3's, so part of its gain is more than the creep undone.
+- **Where the inlining happens, measured.** `llvm-nm` on R4's `world.o` lists `hullRamps`, `rampRespond`, `drivesInRamps` and `nearRampsIn` as defined functions, so clang kept them out of line as `noinline` asks. None of the four is in the linked module, which was checked on a build linked with a name section, its code byte-identical to dist. So emcc's `-O2` link (binaryen) inlined them.
+- **Why code that never runs on a box-only map slows its box loop: not measured.** Presumably it is the engine's code for a bigger `sc_step`.
+- **R4b adds nothing measurable on a box-only map.** R4 against R4b, 16 rounds: Depot open air -0.10 us. With no ramps, the pass is a call that returns 0 and an 8-entry init.
+- **Not changed here.** The pointer call is a one-line change, measured but not replayed; Ryan decides.
+  - `rampRespond` in `resolvePoint` (R2's cost) is the same case: `resolvePoint` went from 5.7 to 12.7 KB at R3. Its cost is not measured.
+  - The R2 rule "keep new ramp code in the noinline ramp functions" does not hold through the link.
+
+### Replay, cost, run-all
+
+- **The replay on R4b** (wasm bce5c193, base `../sim-core-v010`, the fixture 64d917e730ed): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (8.4 min). The controls behave as expected (mass 1 ulp and box 10 by 1 um differ; a ramp 1 km away is identical).
+- **The cost**, v010 against R4b, two quiet runs (CPU sampled): **all 12 maps are within the 2 us budget**. The worst cell is **+1.45 us** (the Depot on a box top; +0.53 in the other run), and Depot open air is +1.13 / +1.00. In the same session: R4 +0.90, R3 +0.62.
+- **run-all** (`--quick`): **all 32 passed, 2 skipped** (the M4 slot wedge, known failing #5, and the wall hits' starting targets; builds skipped by `--quick`). The ramp-sides label now names R4b's checks.
