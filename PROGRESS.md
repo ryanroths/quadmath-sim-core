@@ -9442,3 +9442,84 @@ Measured on a quiet machine, 2026-12-02, quadmath 0fcd79e's 12 maps, `tools/tick
 - **The replay on R4b** (wasm bce5c193, base `../sim-core-v010`, the fixture 64d917e730ed): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (8.4 min). The controls behave as expected (mass 1 ulp and box 10 by 1 um differ; a ramp 1 km away is identical).
 - **The cost**, v010 against R4b, two quiet runs (CPU sampled): **all 12 maps are within the 2 us budget**. The worst cell is **+1.45 us** (the Depot on a box top; +0.53 in the other run), and Depot open air is +1.13 / +1.00. In the same session: R4 +0.90, R3 +0.62.
 - **run-all** (`--quick`): **all 32 passed, 2 skipped** (the M4 slot wedge, known failing #5, and the wall hits' starting targets; builds skipped by `--quick`). The ramp-sides label now names R4b's checks.
+
+## 2026-12-03 | Phase 2 | Ramps, R4c: ramp code kept out of the tick; the lip entries a known limit (not released)
+
+Layout 64d917e730ed. Ryan's go (2026-12-03) on the R4b report: apply the `hullRamps` pointer call, replay it and report the cost table; check `rampRespond`, `drivesInRamps` and `nearRampsIn` the same way and fix those that help. The sloped side edges stop at R4b, as a known limit (below).
+
+### What changed
+
+- **`hullRamps` and `rampRespond` are called through volatile function pointers** (world.c, `OUT_OF_LINE` above `resolvePoint`). emcc's `-O2` link (binaryen) inlines a function with one caller whatever C's `noinline` says (R4b), and a call through a volatile pointer cannot be inlined. Nothing else changed: the arithmetic is the same, and the replay shows it.
+- **Commit 11dede6, dist a389c2a0** (R4b: bce5c193). The dist is byte-identical to the build the measurements below call "R4c".
+- Function sizes in the linked module, bytes (a build with a name section, its code byte-identical to dist):
+
+| Function | v010 | R4b | R4c |
+|---|---|---|---|
+| `sc_step` | 39,389 | 49,271 | 47,165 |
+| `resolvePoint` | 5,698 | 12,764 | 11,665 |
+| `hullRamps` | (none) | inlined | 2,138 |
+| `rampRespond` | (none) | inlined | 1,113 |
+
+### Which functions, measured
+
+Each candidate against the build without it, 16 alternating rounds, quadmath 0fcd79e's 12 maps, `tools/tickcost.mjs`, quiet-checked before and total CPU sampled every 5 s. Cells are floor / open air / box top, us; a minus is the candidate cheaper. The rule set before measuring: kept if every Depot and House cell is lower in two runs.
+
+| Candidate (against) | Run | Depot | House | Bando | Verdict |
+|---|---|---|---|---|---|
+| `hullRamps` (R4b) | batch 1 | -0.71 / -0.48 / -1.02 | -0.17 / -0.23 / -0.31 | -0.50 / -0.36 / +0.15 | helps |
+| `hullRamps` (R4) | R4b's two | -0.40 / -0.41 / -0.54 | about -0.3 | about -0.3 | |
+| `rampRespond` too (P1) | batch 1 | -0.54 / -0.45 / -0.51 | -0.27 / -0.13 / -0.51 | +0.01 / -0.12 / -0.38 | one run: kept, unconfirmed |
+| `rampsAt` too (R4c) | clean | +1.19 / +1.18 / +2.29 | +0.53 / +0.50 / +1.37 | +0.47 / +0.42 / +0.96 | hurts |
+| `rampsAt` too (P1 + `rampRespond`) | batch 1 | +0.90 / +0.93 / +1.92 | +0.40 / +0.39 / +0.97 | +0.33 / +0.43 / +0.42 | |
+| `nearRampsIn` (R4c) | clean | +0.05 / +0.01 / -0.34 | -0.11 / -0.13 / -0.28 | +0.06 / -0.07 / -0.11 | no help |
+| `nearRampsIn` (P1) | batch 1 | -0.09 / +0.02 / -0.26 | +0.05 / +0.04 / -0.20 | | |
+| `drivesInRamps` (R4c) | clean | +0.02 / +0.00 / -0.24 | -0.02 / +0.02 / -0.01 | -0.40 / +0.01 / -0.30 | no help |
+| `drivesInRamps` (P1) | batch 1 | +0.27 / +0.22 / +0.01 | +0.10 / +0.14 / +0.40 | +0.56 / +0.12 / +1.68 | |
+
+- **"Batch 1"** ran with total CPU at 7 to 12 % to its middle and 12 to 16 % after (a background load), so its `nearRampsIn` and `drivesInRamps` runs were on a busier machine; the clean runs repeat them. A second batch is void: two copies of its script ran at once (a stopped background script on Windows keeps its children running).
+- **`hullRamps`: helps**, in three runs (R4b's two against R4, batch 1 against R4b).
+- **`rampRespond`: one run, kept, not confirmed.** Batch 1 gives every Depot and House cell lower, but that run was disturbed by this session's own tool calls (the Living's box top +1.73 in it). The clean session does not confirm it: R4b against R4c directly (below) gives the Depot -0.50 / -0.62 / -1.11, about what batch 1 gave for `hullRamps` alone (-0.71 / -0.48 / -1.02). It is kept because R4c is the build that was replayed, run and costed, and no run shows it costing anything. Its second run against `hullRamps` alone is queued for a quiet machine (the machine was busy with other sessions' tests for over an hour); if it fails the rule, the change is one line and a replay.
+- **`rampsAt`: hurts.** Out of line as well, `resolvePoint` is back to v010's 5.7 KB, yet the Depot is 1.2 to 2.3 us slower. So the link's inlining is not "bigger is slower"; each function is measured, none assumed.
+- **`nearRampsIn`: no help.** It shrinks `sc_world_near` from 1,228 to 799 bytes. The Depot's and House's box tops are 0.2 to 0.34 us lower in both runs (Bando's 0.11), floor and open air unchanged: inside a box top cell's run-to-run spread (A/A to 1.06 us, R4b), and the Depot's floor and open air are not lower, so not taken.
+- **`drivesInRamps`: no help.**
+- **Why code that never runs on a box-only map slows it, or why `rampsAt` out of line does: not measured.** The engine's code for the bigger function is the likely mechanism.
+
+### The cost (v010 against R4c)
+
+Two runs of v010 against R4c, and v010 against R4b, in the same quiet session (16 rounds each; the rows marked "clean" above came from it too). Floor / open air / box top, us:
+
+| | Depot | House | Bando | Worst cell |
+|---|---|---|---|---|
+| v010 to R4b | +0.71 / +0.94 / +0.45 | +0.34 / +0.49 / +0.41 | +0.38 / +0.64 / +0.70 | +0.94 (Depot open air) |
+| v010 to R4c | +0.18 / +0.37 / -0.12 | +0.00 / +0.21 / -0.07 | +0.09 / +0.22 / +0.09 | +0.37 (Depot open air; Warehouse box top) |
+| v010 to R4c, again | +0.18 / +0.47 / -0.44 | -0.05 / +0.22 / -0.10 | +0.00 / +0.20 / -0.08 | +0.47 (Depot open air) |
+| R4b to R4c, directly | -0.50 / -0.62 / -1.11 | -0.31 / -0.36 / -0.71 | -0.20 / -0.45 / -0.68 | small maps within -0.29 to +0.06 |
+
+- **All 12 maps within the 2 us budget in every run; the worst cell is +0.47 us** (R4b's report: +1.45 and +0.53; +0.94 here).
+- **What is left over v010: about +0.2 us of open air on every map**, the small ones too (+0.11 to +0.22), in R4b as in R4c. Its cause is not measured.
+
+### Replay, run-all
+
+- **The replay on R4c** (wasm a389c2a0, base `../sim-core-v010`, the fixture 64d917e730ed): **88 of 88 sessions identical every tick: 10,428 flights, 9,856 of them the seeded box sweep, on 22 worlds** (8.1 min). The controls behave as expected: a mass moved 1 ulp and box 10 moved 1 um differ; a ramp 1 km away is identical.
+- **run-all** (`--quick`): **all 32 passed, 2 skipped** (the M4 slot wedge, known failing #5, and the wall hits' starting targets). Against R4b's run-all, every line of every test's output is the same but the wasm's hash, the ramp-sides label (renamed at R4b, after R4b's run) and the fly harness in Chrome (real time: frame and poll counts).
+
+### Known limit: over-the-lip entries onto the open slide (Ryan, 2026-12-03)
+
+Ryan's call on the R4b report: the sloped side edges stop at R4b. Whether sloppy over-the-lip entries matter is decided when he flies the slide.
+- **Why it can wait.** A slide disarm enters along the bed from the top (R4's crest and slide-end fixes) and meets the lips from the inside, as walls. Those test clean: the trough and tray walls 0.00 mm in every entry (R4, R4b); sliding sideways into a lip the rims and the duct's side hold (R1, R3).
+- **The limit, in R4b's numbers** (bce5c193; not re-run on R4c, which changes only how two functions are called, and whose ramp tests' output is R4b's line for line): of 1920 entries over the slide's 10 lips (2 and 4 m/s, powered and dead, square and 40 deg either way, 3 mm under to 30 mm over the lip's top, yaw 0 and 45, both quads):
+  - 531 go more than 1 mm into a ramp (R4: 805);
+  - past the side, the sloped side edge: 50, up to 2.99 mm (R4: 173, up to 11.71);
+  - under the top by the side: 112, up to 3.51 mm (R4: 310, up to 4.38);
+  - under the top inside, the footprint's dip as on a box top tilted the same: 369, up to 5.89 mm;
+  - kicks: group maxima above a box edge's at the same speed in 5 of 8 groups (R4: 7); paired by pose against R4, 379 entries kick harder by more than 1 rad/s and 249 softer.
+- **The proper fix: a contact on the ramp's top with the top's friction** for the arc of a rim that plows into a rising top, as the footprint's rows have. A frictionless side point answering through the top cleans every pose but lets a quad at rest across a ramp beam creep 2.2 to 4.0 mm in 5 s (R4b). Not built; built if the lip entries feel wrong when Ryan flies them.
+
+### What R5 would change, measured (for the flight)
+
+`sc_world_gap_below` sees no ramps, so a ramp's top gives no speculative row (R5 adds them along its normal). A landing probe on R4c (scratch `lprobe.mjs`): dead, near-level landings, tilt 1, 2, 4 and 8 deg on either axis, 0.3, 0.6 and 1.0 m/s, both quads (48 poses), on a box top (speculative rows), on the same block as a flat ramp (none), and on the open slide's bed1 (34 deg) at the same tilt to it:
+- **The worst over the set is the box's:** the largest one-tick change of omega 58.5 rad/s on the flat ramp, 58.1 on bed1, 58.1 on the box; the largest omega in the 200 ms after the touch 31.9, 31.6 and 31.9.
+- **Pose by pose, a fast near-flat touchdown slaps where the box lands flat.** At 1 m/s: the Air65 at 1 deg, either axis, 58.5 rad/s on the flat ramp against 37.3 on the box (bed1 57.0 and 58.1); the Fractal75 at 1 deg about one axis 44.0 against 7.9 (bed1 8.8, box-like); the Fractal75 at 4 deg about the other 12.6 against 3.3 (bed1 11.2). Each is what the box gives one tilt step steeper. At 0.3 and 0.6 m/s the flat ramp is within 1.3 rad/s of the box in every pose; bed1 differs either way, at most 4.9 harder (the Fractal75 at 2 deg, 0.6 m/s: 5.5 against 0.6).
+- **More rocking:** the tilt rate reverses 128 times on the flat ramp and 121 on bed1 over the 48 landings, 78 on the box.
+- **Attribution:** the missing rows are the known difference between the box and the flat ramp; no control isolates them (a ramp with rows does not exist until R5).
+- **Powered entries onto bed2 (30 deg, run-all's ramp-slide)**: 2 to 4 m/s, 0 to 9 deg in, no hop (0.00 mm), without the rows.
