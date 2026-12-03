@@ -9468,7 +9468,7 @@ Each candidate against the build without it, 16 alternating rounds, quadmath 0fc
 |---|---|---|---|---|---|
 | `hullRamps` (R4b) | batch 1 | -0.71 / -0.48 / -1.02 | -0.17 / -0.23 / -0.31 | -0.50 / -0.36 / +0.15 | helps |
 | `hullRamps` (R4) | R4b's two | -0.40 / -0.41 / -0.54 | about -0.3 | about -0.3 | |
-| `rampRespond` too (P1) | batch 1 | -0.54 / -0.45 / -0.51 | -0.27 / -0.13 / -0.51 | +0.01 / -0.12 / -0.38 | one run: kept, unconfirmed |
+| `rampRespond` too (P1) | batch 1 | -0.54 / -0.45 / -0.51 | -0.27 / -0.13 / -0.51 | +0.01 / -0.12 / -0.38 | one run: kept, unconfirmed; not confirmed by two quiet runs (R5), undone |
 | `rampsAt` too (R4c) | clean | +1.19 / +1.18 / +2.29 | +0.53 / +0.50 / +1.37 | +0.47 / +0.42 / +0.96 | hurts |
 | `rampsAt` too (P1 + `rampRespond`) | batch 1 | +0.90 / +0.93 / +1.92 | +0.40 / +0.39 / +0.97 | +0.33 / +0.43 / +0.42 | |
 | `nearRampsIn` (R4c) | clean | +0.05 / +0.01 / -0.34 | -0.11 / -0.13 / -0.28 | +0.06 / -0.07 / -0.11 | no help |
@@ -9478,7 +9478,7 @@ Each candidate against the build without it, 16 alternating rounds, quadmath 0fc
 
 - **"Batch 1"** ran with total CPU at 7 to 12 % to its middle and 12 to 16 % after (a background load), so its `nearRampsIn` and `drivesInRamps` runs were on a busier machine; the clean runs repeat them. A second batch is void: two copies of its script ran at once (a stopped background script on Windows keeps its children running).
 - **`hullRamps`: helps**, in three runs (R4b's two against R4, batch 1 against R4b).
-- **`rampRespond`: one run, kept, not confirmed.** Batch 1 gives every Depot and House cell lower, but that run was disturbed by this session's own tool calls (the Living's box top +1.73 in it). The clean session does not confirm it: R4b against R4c directly (below) gives the Depot -0.50 / -0.62 / -1.11, about what batch 1 gave for `hullRamps` alone (-0.71 / -0.48 / -1.02). It is kept because R4c is the build that was replayed, run and costed, and no run shows it costing anything. Its second run against `hullRamps` alone is queued for a quiet machine (the machine was busy with other sessions' tests for over an hour); if it fails the rule, the change is one line and a replay.
+- **`rampRespond`: one run, kept, not confirmed.** Batch 1 gives every Depot and House cell lower, but that run was disturbed by this session's own tool calls (the Living's box top +1.73 in it). The clean session does not confirm it: R4b against R4c directly (below) gives the Depot -0.50 / -0.62 / -1.11, about what batch 1 gave for `hullRamps` alone (-0.71 / -0.48 / -1.02). It is kept because R4c is the build that was replayed, run and costed, and no run shows it costing anything. Its second run against `hullRamps` alone is queued for a quiet machine (the machine was busy with other sessions' tests for over an hour); if it fails the rule, the change is one line and a replay. (Later, in "Ramps, R5": two quiet runs, the Depot's box top +0.33 in one; not confirmed, undone in b41efc3.)
 - **`rampsAt`: hurts.** Out of line as well, `resolvePoint` is back to v010's 5.7 KB, yet the Depot is 1.2 to 2.3 us slower. So the link's inlining is not "bigger is slower"; each function is measured, none assumed.
 - **`nearRampsIn`: no help.** It shrinks `sc_world_near` from 1,228 to 799 bytes. The Depot's and House's box tops are 0.2 to 0.34 us lower in both runs (Bando's 0.11), floor and open air unchanged: inside a box top cell's run-to-run spread (A/A to 1.06 us, R4b), and the Depot's floor and open air are not lower, so not taken.
 - **`drivesInRamps`: no help.**
@@ -9533,6 +9533,7 @@ Layout 64d917e730ed. Ryan (2026-12-03): do R5 now; he flies once, on a bundle th
 - **`sc_world_gap_below` sees ramp tops** (world.c): the highest ramp top under the point, among the ramps `sc_world_near` found, competes with the floor and the box tops; `*overRamp` and the top's normal (module frame) come back with the gap. With no ramp near, the loop is empty and the boxes' arithmetic is as before.
 - **The plant takes that row along the top's normal** (plant.c, the speculative block): the gap along it (the vertical gap times its up component) and the rim's speed into it (`-(v + omega x r) . n`), with the world's answer to that speed (`sc_world_support_bounce`) as on a box top; the row's normal and target along n. No pulse over a ramp (box tops keep the one-tick answer too).
 - **dist aa60ac72** (R4c: a389c2a0). Commit c19df73.
+- **Ryan flew it (2026-12-03, the Playground, fly bundle r5-80a89d6, wasm aa60ac72): approved.** "Awesome feel, just like sliding down a slide." The friction was the page's 0.1 on both slides, the ground brake on, runaway takeoff as his diffs have it. His one issue is the page's: the drawn slide is still stepped.
 
 ### What it does, measured (`tests/node/ramp-spec.test.mjs`, in run-all)
 
