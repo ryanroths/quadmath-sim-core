@@ -1387,15 +1387,14 @@ static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, d
 // OUT_OF_LINE (R4c). emcc's -O2 link (binaryen) inlines a function with one
 // caller whatever C's noinline says. Inlined, hullRamps' body in sc_step
 // (by way of sc_world_hull) slowed a tick on maps with no ramps, where it
-// never runs; rampRespond's in resolvePoint measured the same way (one run).
-// A call through a volatile pointer is never inlined: those two go that way.
-// Each ramp function was measured, none assumed: the others (rampsAt,
-// drivesInRamps, nearRampsIn) stay where the link puts them, because out
-// of line they did not help (rampsAt made the Depot slower). The numbers
-// are in PROGRESS, "Ramps, R4c". The arithmetic is the same either way
-// (the replay is identical).
-static void (*volatile rampRespondCall)(int, int, double, double, bool, double[3], double[3], double[3], bool, double,
-                                        double, double, double, bool *, bool *, bool *) = rampRespond;
+// never runs. A call through a volatile pointer is never inlined: hullRamps
+// goes that way (hullRampsCall). Each ramp function was measured, none
+// assumed: the others stay where the link puts them. Out of line,
+// rampRespond was not confirmed (the Depot's box top higher in one of two
+// quiet runs, R5), and rampsAt, drivesInRamps and nearRampsIn did not help
+// (rampsAt made the Depot slower). The numbers are in PROGRESS, "Ramps, R4c"
+// and "Ramps, R5". The arithmetic is the same either way (the replay and
+// the ramp tests are identical).
 
 // One contact point against the floor and the boxes (H:3150-3204, with the
 // changes above), in world units. pad: the floor plane is raised by
@@ -1761,8 +1760,8 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
         forceBegan = false;
         if (bestRamp >= 0) {
             flags |= 2 | 4;
-            rampRespondCall(bestRamp, bestRampFace, bestDepth, bestRampReach, (faceMask & ALL_FACES) != ALL_FACES, cp, cv,
-                            omega, pad, wallRest, bounceScale, crashScale, spinScale, &scrub, &wallHit, &otherHit);
+            rampRespond(bestRamp, bestRampFace, bestDepth, bestRampReach, (faceMask & ALL_FACES) != ALL_FACES, cp, cv,
+                        omega, pad, wallRest, bounceScale, crashScale, spinScale, &scrub, &wallHit, &otherHit);
             continue;
         }
         if (bestBox < 0) {
