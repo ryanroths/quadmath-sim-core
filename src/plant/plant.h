@@ -312,16 +312,18 @@ int sc_world_near_ramp_edges(const double centre[3], double reach, double zlo, d
 // along a slope (module frame: its outward normal [0..2] and measure along it
 // [3], the top's unit normal [4..6], the top's [7] and bottom's [8] measures
 // along it, the slope's unit direction [9..11] and the side's span along it
-// [12, 13], the ramp's width across the side [14], and whether its corner at
-// the span's start [15] and finish [16] is one sc_world_near_ramp_edges lists
-// for the same centre and reach) within reach (m) of centre across the floor
-// and between zlo and zhi; up to max, returns how many.
+// [12, 13], the ramp's width across the side [14]) within reach (m) of
+// centre across the floor and between zlo and zhi; up to max, returns how
+// many.
 #define SC_WORLD_RAMP_SIDE_CAP 64
-int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][17], int max);
+int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][15], int max);
 // Whether side s of the last sc_world_near_ramp_sides is the ramp's surface at
-// a module-frame point by it through its side (0), top (1), bottom (2), or
-// end at the span's start [12] (3) or finish [13] (4).
+// a module-frame point by it through its side (0), top (1) or bottom (2).
 bool sc_world_ramp_side_open(int s, int through, const double at[3]);
+// The ramp (an index) of corner k of the last sc_world_near_ramp_edges, and of
+// side s of the last sc_world_near_ramp_sides.
+int sc_world_ramp_edge_ramp(int k);
+int sc_world_ramp_side_ramp(int s);
 // Whether edge e of the last sc_world_near_edges (then the last
 // sc_world_near_ramp_edges, numbered after them) is the solid's corner at a
 // module-frame point by it (neither face a seam there).

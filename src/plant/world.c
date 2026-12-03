@@ -2363,7 +2363,7 @@ int sc_world_near_ramp_levels(const double centre[3], double reach, double zlo, 
 static int rampSideRamp[SC_WORLD_RAMP_SIDE_CAP];
 static int rampSideFace[SC_WORLD_RAMP_SIDE_CAP];
 
-int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][17], int max)
+int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][15], int max)
 {
     int n = 0;
     if (max > SC_WORLD_RAMP_SIDE_CAP) {
@@ -2412,17 +2412,6 @@ int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, d
             e[12] = u0;
             e[13] = u1;
             e[14] = (r->max[cax] - r->min[cax]) / WS;
-            // Its corners at the span's start and finish: listed by
-            // sc_world_near_ramp_edges (the same test), the corner's points
-            // take the ramp's footprint there.
-            for (int end = 0; end < 2; end++) {
-                double w[3] = { 0, 0, 0 };
-                w[cax] = side > 0 ? r->max[cax] : r->min[cax];
-                w[r->sax] = end ? r->max[r->sax] : r->min[r->sax];
-                const double top = rampTopAt(r, w), lean = fabs(r->k) * reach;
-                e[15 + end] = top / WS + lean >= zlo && (top - r->thick) / WS - lean <= zhi
-                              && hypot(-w[2] / WS - centre[0], -w[0] / WS - centre[1]) <= reach;
-            }
             rampSideRamp[n] = ri;
             rampSideFace[n] = side > 0 ? 3 : 2;
             n++;
@@ -2432,15 +2421,26 @@ int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, d
 }
 
 // Whether side s of the last sc_world_near_ramp_sides is the ramp's surface
-// at a module-frame point by it, through its side (0), its top (1), its
-// bottom (2), or its end at the span's start (3) or finish (4): not a seam
-// (another solid against it there).
+// at a module-frame point by it, through its side (0), its top (1) or its
+// bottom (2): not a seam (another solid against it there).
 bool sc_world_ramp_side_open(int s, int through, const double at[3])
 {
-    static const int FACE[5] = { -1, 4, 5, 0, 1 };
     double cp[3];
     mod2world(at, cp);
-    return !rampCovered(rampSideRamp[s], through == 0 ? rampSideFace[s] : FACE[through], cp);
+    return !rampCovered(rampSideRamp[s], through == 0 ? rampSideFace[s] : through == 1 ? 4 : 5, cp);
+}
+
+// The ramp (its index) whose corner is edge k of the last
+// sc_world_near_ramp_edges, and whose side is side s of the last
+// sc_world_near_ramp_sides.
+int sc_world_ramp_edge_ramp(int k)
+{
+    return rampEdgeRamp[k];
+}
+
+int sc_world_ramp_side_ramp(int s)
+{
+    return rampSideRamp[s];
 }
 
 // Whether edge e (of the last sc_world_near_edges) is a corner of the solid

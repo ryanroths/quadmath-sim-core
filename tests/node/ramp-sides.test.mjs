@@ -77,7 +77,10 @@
 //     point more than 1 mm past the side while nearer it than the top (a
 //     box wall met with the rim over its top: 0.9 mm), and each flight
 //     touched it (360 points a rim here: the arc under the top can be
-//     shorter than 32 points' spacing);
+//     shorter than 32 points' spacing). The same with the duct 50 mm from
+//     either end, the corner in reach but the rim beyond its heights: a rim
+//     the corner's points took is theirs, any other this pass's (left to the
+//     corner by reach alone, 4.3 mm in);
 //
 //   node tests/node/ramp-sides.test.mjs [wasm]
 //
@@ -359,7 +362,12 @@ console.log("6. driven level into a ramp's side where its top slopes along it, t
 {
   for (const q of quads) {
     const rows = [];
-    for (const deg of [0, 15, 25, 34]) for (const dz of [0.0005, 0.002, 0.004]) for (const yaw of [0, 30]) for (const speed of [0.5, 1, 2]) for (const up of deg ? [-1, 1] : [1]) {
+    // At y 0, its corners out of reach; and the duct 50 mm from either end
+    // (the corner in reach, the rim beyond the corner's heights).
+    const flights = [];
+    for (const deg of [0, 15, 25, 34]) for (const dz of [0.0005, 0.002, 0.004]) for (const yaw of [0, 30]) for (const speed of [0.5, 1, 2]) for (const up of deg ? [-1, 1] : [1]) flights.push({ y0: 0, deg, dz, yaw, speed, up });
+    for (const y0 of [-0.55, 0.55]) for (const deg of [15, 25, 34]) for (const dz of [0.0005, 0.002]) for (const yaw of [0, 30]) for (const speed of [0.5, 2]) for (const up of [-1, 1]) flights.push({ y0, deg, dz, yaw, speed, up });
+    for (const { y0, deg, dz, yaw, speed, up } of flights) {
       // A wall 80 mm thick, 1.2 m along y, its outer face at x 0.08, met from
       // +x; its top rising along y (up), or level (0 deg: a box, the same flight).
       const k = Math.tan(deg * D) * up;
@@ -372,10 +380,10 @@ console.log("6. driven level into a ramp's side where its top slopes along it, t
       const arm = c.plantDerived.arm, R = q.v('ductOuterRadius');
       const quat = [Math.cos(yaw * D / 2), 0, 0, Math.sin(yaw * D / 2)];
       // The bottom rim of the duct nearest the side: its point nearest the
-      // side 2 mm off it, that duct at y 0, dz over the top there.
+      // side 2 mm off it, that duct at y0, dz over the top there.
       const near = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([mx, my]) => rotate(quat, [mx * arm, my * arm, -q.v('hullBelow')]))
         .reduce((a, b) => (a[0] < b[0] ? a : b));
-      c.teleport({ pos: [0.082 - near[0] + R, -near[1], top(0) + dz - near[2]], quat, vel: [-speed, 0, 0] });
+      c.teleport({ pos: [0.082 - near[0] + R, y0 - near[1], top(y0) + dz - near[2]], quat, vel: [-speed, 0, 0] });
       // The deepest a rim point gets past the side while nearer the side
       // than the top, over the first 15 ms from the first touch (before a
       // duct can settle on the top).
@@ -391,14 +399,18 @@ console.log("6. driven level into a ramp's side where its top slopes along it, t
         }
         if (touch && first === null) first = t;
       }
-      rows.push({ deg, worst, touched: first !== null });
+      rows.push({ y0, deg, worst, touched: first !== null });
     }
-    const box = rows.filter((x) => x.deg === 0), ramp = rows.filter((x) => x.deg > 0);
+    const box = rows.filter((x) => x.deg === 0), ramp = rows.filter((x) => x.deg > 0 && x.y0 === 0), ends = rows.filter((x) => x.y0 !== 0);
     const worst = Math.max(...ramp.map((x) => x.worst)), touched = ramp.filter((x) => x.touched).length;
     const per = [15, 25, 34].map((d) => `${d} deg ${(Math.max(...ramp.filter((x) => x.deg === d).map((x) => x.worst)) * 1e3).toFixed(2)}`).join(', ');
     const line = `${q.name} 15, 25 and 34 deg, both ways along the side, the near point 0.5 to 4 mm over the top, yawed 0 and 30 deg, 0.5 to 2 m/s: past the side at most ${(worst * 1e3).toFixed(2)} mm (${per}; bound 1 mm), ${touched} of ${ramp.length} touched; a box wall, the rim over its top, ${(Math.max(...box.map((x) => x.worst)) * 1e3).toFixed(2)} mm`;
     if (q.name === 'Air65') check(worst <= 0.001 && touched >= 0.9 * ramp.length, line);
     else console.log(`  info ${line}`);
+    const endWorst = Math.max(...ends.map((x) => x.worst)), endTouched = ends.filter((x) => x.touched).length;
+    const endLine = `${q.name} the same, the duct 50 mm from either end (its corner in reach): past the side at most ${(endWorst * 1e3).toFixed(2)} mm (bound 1 mm), ${endTouched} of ${ends.length} touched`;
+    if (q.name === 'Air65') check(endWorst <= 0.001 && endTouched >= 0.9 * ends.length, endLine);
+    else console.log(`  info ${endLine}`);
   }
 }
 

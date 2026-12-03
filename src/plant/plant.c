@@ -1338,6 +1338,14 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         const int edgeCount = boxEdges + sc_world_near_ramp_edges(p, edgeReach, zlo, zhi, edges + boxEdges,
                                                                   edgeMask + boxEdges, NEAR_RAMP_EDGES);
         int tried = 0, triedRamp = 0;
+        // The ramp whose corner's point each rim got this tick (-1: none):
+        // the sloped side edges' pass leaves that rim to it (R4b).
+        int cornerRamp[SC_MOTOR_COUNT][DUCT_RIMS];
+        for (int i = 0; i < SC_MOTOR_COUNT; i++) {
+            for (int rim = 0; rim < DUCT_RIMS; rim++) {
+                cornerRamp[i][rim] = -1;
+            }
+        }
         for (int e = 0; e < edgeCount; e++) {
             int *const used = e < boxEdges ? &tried : &triedRamp;
             const int budget = e < boxEdges ? EDGE_POINTS : RAMP_EDGE_POINTS;
@@ -1455,6 +1463,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     }
                     const double face[3] = { f == 0 ? edges[e][4] : 0, f == 1 ? edges[e][5] : 0, f == 2 ? -1 : 0 };
                     (*used)++;
+                    if (e >= boxEdges) {
+                        cornerRamp[i][rim] = sc_world_ramp_edge_ramp(e - boxEdges);
+                    }
                     const int c = contacts;
                     bool added;
                     // A sloped ramp's corner (R4b): the face chosen alone, its
@@ -1489,7 +1500,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         // it is the rims' footprint's, as on a box top. At most
         // RAMP_SIDE_POINTS a tick, of the first NEAR_RAMP_SIDES sides.
         {
-            double sides[NEAR_RAMP_SIDES][17];
+            double sides[NEAR_RAMP_SIDES][15];
             const int sideCount = sc_world_near_ramp_sides(p, edgeReach, zlo, zhi, sides, NEAR_RAMP_SIDES);
             double ux[3], uy[3];
             if (sideCount > 0) {
@@ -1618,16 +1629,16 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                         if (!sc_world_ramp_side_open(sd, through, pt)) {
                             continue;       // a seam: another solid against that face there
                         }
-                        // By an open corner of the side (in reach, as the
-                        // corners' points take them): the corner's, which
-                        // weighs the end too. Taken here as well, the two
-                        // pushes turned a quad driven diagonally into a lip's
-                        // low end straight back where the corner alone slid
-                        // it along, and held top rims off a high end's
-                        // underside 0.6 to 0.8 mm.
-                        if (sc_world_ramp_side_open(sd, 0, pt)
-                            && ((e[15] != 0 && sc_world_ramp_side_open(sd, 3, pt))
-                                || (e[16] != 0 && sc_world_ramp_side_open(sd, 4, pt)))) {
+                        // A rim the ramp's corner took this tick: the
+                        // corner's, which weighs the end too. Taken here as
+                        // well, the two pushes turned a quad driven
+                        // diagonally into a lip's low end straight back
+                        // where the corner alone slid it along, and held top
+                        // rims off a high end's underside 0.6 to 0.8 mm. (By
+                        // the corner being in reach instead, a rim 50 mm
+                        // along the side, beyond the corner's heights, went
+                        // 4.3 mm in, answered by neither.)
+                        if (cornerRamp[i][rim] == sc_world_ramp_side_ramp(sd)) {
                             continue;
                         }
                         const double face[3] = { through == 0 ? e[0] : 0, through == 0 ? e[1] : 0, through == 2 ? -1 : 0 };
