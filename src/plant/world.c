@@ -230,8 +230,9 @@ static int triggerCount;
 // R1: a footprint point (and quadmath's CG point) meets a ramp's six faces,
 // pushed out along the face's normal (a slope's, so the floor's friction
 // along it slides the quad down); the clearance and the inside tests see
-// ramps. Not yet: seams with other solids (R2), the ducts' side points,
-// levels and edges (R3), the hull (R4), the speculative rows (R5).
+// ramps. Since: seams with other solids (R2), the ducts' side points,
+// levels and edges (R3), the hull (R4), the speculative rows over a ramp's
+// top, along its normal (R5, sc_world_gap_below).
 typedef struct {
     double min[3], max[3];          // world units: the bounding box
     int sax;                        // the world axis the slope runs along: 0 (x) or 2 (z)
@@ -3451,11 +3452,15 @@ void sc_world_set_contact_law(double loss, double cap, double wLoss, double wCap
 }
 
 // The gap (m) from a footprint point (module frame) straight down to the
-// floor plane (no pad) or the highest box top under it, among the boxes
-// sc_world_near found this tick; INFINITY when neither is within reach. A box
-// top under another box is never the highest under a point outside both, so
-// no seam test is needed.
-double sc_world_gap_below(const double pos[3], double reach)
+// floor plane (no pad), the highest box top under it, or the highest ramp top
+// under it (R5), among the boxes and ramps sc_world_near found this tick;
+// INFINITY when none is within reach. A top under another solid is never the
+// highest under a point outside both, so no seam test is needed. *overRamp
+// says the highest is a ramp's top, and n (module frame) is then that top's
+// unit normal: the plant takes the speculative row along it, and the gap
+// along it is this one times n[2]. With no ramp near, the boxes' arithmetic
+// is as before, bit for bit.
+double sc_world_gap_below(const double pos[3], double reach, double n[3], bool *overRamp)
 {
     double w[3];
     mod2world(pos, w);
@@ -3467,6 +3472,24 @@ double sc_world_gap_below(const double pos[3], double reach)
             && b->max[1] > top) {
             top = b->max[1];
         }
+    }
+    int below = -1;
+    for (int at = 0; at < nearRampCount; at++) {
+        const scRamp_t *r = &ramps[nearRamps[at]];
+        if (w[0] >= r->min[0] && w[0] <= r->max[0] && w[2] >= r->min[2] && w[2] <= r->max[2]) {
+            const double t = rampTopAt(r, w);
+            if (t <= w[1] && t > top) {
+                top = t;
+                below = nearRamps[at];
+            }
+        }
+    }
+    *overRamp = below >= 0;
+    if (below >= 0) {
+        const scRamp_t *r = &ramps[below];
+        n[0] = -r->n[2];
+        n[1] = -r->n[0];
+        n[2] = r->n[1];
     }
     return top >= lo ? (w[1] - top) / WS : INFINITY;
 }

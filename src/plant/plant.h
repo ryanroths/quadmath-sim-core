@@ -338,10 +338,12 @@ bool sc_world_point_in(const double pos[3]);
 bool sc_world_in_solid(const double pos[3]);
 // After the footprint points: floor touch and leave events, and triggers at the CG.
 void sc_world_after_points(const double com[3], bool floorHit);
-// The gap (m) from a module-frame point straight down to the floor or the
-// highest box top under it among the boxes sc_world_near found this tick, or
-// INFINITY when neither is within reach (m).
-double sc_world_gap_below(const double pos[3], double reach);
+// The gap (m) from a module-frame point straight down to the floor, or the
+// highest box top or ramp top under it among the boxes and ramps
+// sc_world_near found this tick, or INFINITY when none is within reach (m).
+// *overRamp says that top is a ramp's (R5); n is then its unit normal
+// (module frame), and the gap along n is the returned gap times n[2].
+double sc_world_gap_below(const double pos[3], double reach, double n[3], bool *overRamp);
 // The speed out (m/s) the floor or a box top gives a footprint point arriving
 // at impactMs (m/s): its bounce, or 0 for a soft landing; *crashed says that
 // speed is a crash.

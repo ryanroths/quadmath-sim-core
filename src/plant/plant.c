@@ -1944,7 +1944,10 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
     // floor or a box top this tick (a landing, or at rest), every other
     // footprint point in contact with nothing but within SPEC_REACH above the
     // floor or a box top is one more row in the sweeps, along the vertical,
-    // with no push, no friction, and no flags or events. One whose speed down
+    // with no push, no friction, and no flags or events (above a ramp's top,
+    // R5: along its normal, the gap and the speed down measured along it,
+    // and no pulse; a flat ramp lands as its box twin, pose for pose, and a
+    // near-flat touchdown on a slope no longer slaps: ramp-spec). One whose speed down
     // closes the gap within the tick meets the surface in this tick's
     // landing: it is given what the world gives that speed (world.c
     // sc_world_support_bounce), as the rims that struck are, or a duct rim
@@ -2055,7 +2058,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                 for (int a = 0; a < 3; a++) {
                     pt[a] = p[a] + rw[k][a];
                 }
-                const double gap = sc_world_gap_below(pt, SPEC_REACH);
+                double gn[3];
+                bool overRamp = false;
+                const double gap = sc_world_gap_below(pt, SPEC_REACH, gn, &overRamp);
                 if (!(gap >= 0 && gap < SPEC_REACH)) {
                     if (rim) {
                         pulseTick[k] = -1;      // off the surface: a pulse ends
@@ -2064,7 +2069,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                 }
                 double tgt;
                 bool pulsed = false;
-                const bool overFloor = fabs(gap - (pt[2] - sc_world_floor_z())) < 1e-9;
+                const bool overFloor = !overRamp && fabs(gap - (pt[2] - sc_world_floor_z())) < 1e-9;
                 if (rim && pulses && pulseTick[k] < 0 && landing && overFloor && down * dt >= gap && down >= PULSE_MIN
                     && !crashed) {
                     pulseTick[k] = 0;           // meets it within the tick: the landing's pulse starts
@@ -2075,6 +2080,17 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     tgt = pulseTarget(k, dt);
                     pulsed = true;
                     rimRow[k] = true;
+                } else if (standing && overRamp) {
+                    // Over a ramp's top (R5): the same rule along its normal,
+                    // the gap and the speed into it measured along it. Taken
+                    // vertically, a rim gliding down a slope just above it read
+                    // as a landing at the slope's sink rate (about 2 m/s at 38
+                    // degrees and 3 m/s, ramp plan, review core-plant-c).
+                    const double downN = -(dot3(v, gn) + dot3(wxr, gn));
+                    const double gapN = gap * gn[2];
+                    bool crashedN = false;
+                    const double outN = sc_world_support_bounce(downN, blk[PB_BOUNCE_SCALE], blk[PB_CRASH_SCALE], &crashedN);
+                    tgt = downN * dt >= gapN && outN > 0 ? outN : -gapN / dt;
                 } else if (standing) {
                     tgt = down * dt >= gap && out > 0 ? out : -gap / dt;
                 } else {
@@ -2084,8 +2100,8 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                 rowRim[c] = k;
                 for (int a = 0; a < 3; a++) {
                     rw[c][a] = rw[k][a];
-                    normal[c][a] = a == 2 ? 1 : 0;
-                    target[c][a] = a == 2 ? tgt : 0;
+                    normal[c][a] = overRamp ? gn[a] : a == 2 ? 1 : 0;
+                    target[c][a] = overRamp ? tgt * gn[a] : a == 2 ? tgt : 0;
                     slip[c][a] = 0;
                     pushAt[c][a] = 0;
                 }
