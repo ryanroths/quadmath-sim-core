@@ -59,7 +59,9 @@
 #define NEAR_EDGES 128              // vertical edges of the boxes near the quad looked at, a tick
 #define NEAR_RAMP_EDGES 64          // and of the ramps (R3d: their own budget, so a box map's are as before)
 #define RAMP_EDGE_POINTS 16         // duct sides into a ramp's vertical corner, a tick
-#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES + RAMP_EDGE_POINTS + RAMP_LEVEL_POINTS)
+#define NEAR_RAMP_SIDES 16          // ramps' sides along a slope looked at, a tick (R4b)
+#define RAMP_SIDE_POINTS 16         // duct sides into a ramp's sloped side edge, a tick
+#define SIDE_POINTS (SC_MOTOR_COUNT * DUCT_RIMS * WALL_NORMALS + SC_MOTOR_COUNT + EDGE_POINTS + LEVEL_POINTS                      + SC_MOTOR_COUNT * NEAR_SLOPES + RAMP_EDGE_POINTS + RAMP_LEVEL_POINTS + RAMP_SIDE_POINTS)
 // The points, the ducts' side points, the points the points' push carried
 // into the solid, up to SC_HULL_HOLD hold points for each hull contact, the
 // points again after the hull's push.
@@ -1455,14 +1457,193 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     (*used)++;
                     const int c = contacts;
                     bool added;
-                    flags |= sideContact(body, sc_world_face_bit(face) | SC_WORLD_EDGE_FLAG, p, v, q, omW, p0, q0, dt,
-                                         rw[c], normal[c], target[c], slip[c], &mu[c], pushAt[c], &added);
+                    // A sloped ramp's corner (R4b): the face chosen alone, its
+                    // sloped top and bottom weighed only when chosen. Weighed
+                    // as a level's, the sloped bottom's shallower push won at
+                    // the point and went past the side-point reach unanswered:
+                    // top rims under a 30 degree high end 4.6 mm in.
+                    flags |= sideContact(body, sc_world_face_bit(face) | SC_WORLD_EDGE_FLAG | (sloped ? SC_WORLD_SLOPE_FLAG : 0),
+                                         p, v, q, omW, p0, q0, dt, rw[c], normal[c], target[c], slip[c], &mu[c], pushAt[c],
+                                         &added);
                     if (added) {
                         sidePush(pushAt[c], anyFloor || anyScrub, pushHi, pushLo);
                         active[c] = true;
                         spec[c] = pulse[c] = false;
                         rowRim[c] = -1;
                         contacts++;
+                    }
+                }
+            }
+        }
+        // A ramp's sloped side edge (R4b): a side along the slope meets the
+        // sloped top or bottom, and a level rim crossing it has an arc under
+        // the top and past the side that no point above is (its point
+        // furthest toward the side is at the duct's place along the slope,
+        // over the top there): a duct went 4.9 mm into a slide's lip, where
+        // the same lip as a box held it out. In the rim's plane the side and
+        // the sloped top make a corner, as a ramp's vertical corner does: of
+        // the rim's points inside the ramp by the side (past the side, under
+        // the top, over the bottom, within the side's span), the push that
+        // takes them all out through the side, or through the bottom (an
+        // underside), when it is the least of the three. Out through the top
+        // it is the rims' footprint's, as on a box top. At most
+        // RAMP_SIDE_POINTS a tick, of the first NEAR_RAMP_SIDES sides.
+        {
+            double sides[NEAR_RAMP_SIDES][17];
+            const int sideCount = sc_world_near_ramp_sides(p, edgeReach, zlo, zhi, sides, NEAR_RAMP_SIDES);
+            double ux[3], uy[3];
+            if (sideCount > 0) {
+                static const double BX[3] = { 1, 0, 0 }, BY[3] = { 0, 1, 0 };
+                qRotate(q, BX, ux);
+                qRotate(q, BY, uy);
+            }
+            int made = 0;
+            for (int sd = 0; sd < sideCount && made < RAMP_SIDE_POINTS; sd++) {
+                const double *e = sides[sd];
+                for (int i = 0; i < SC_MOTOR_COUNT && made < RAMP_SIDE_POINTS; i++) {
+                    for (int rim = 0; rim < DUCT_RIMS && made < RAMP_SIDE_POINTS; rim++) {
+                        const double at[3] = { p[0] + centre[i][rim][0], p[1] + centre[i][rim][1],
+                                               p[2] + centre[i][rim][2] };
+                        // Past the side, under the top, over the bottom, and
+                        // along the slope, round the rim.
+                        const scWave_t ws = waveOf(e[3] - dot3(e, at), -dot3(e, ux), -dot3(e, uy), reach);
+                        const scWave_t wt = waveOf(e[7] - dot3(e + 4, at), -dot3(e + 4, ux), -dot3(e + 4, uy), reach);
+                        const scWave_t wb = waveOf(dot3(e + 4, at) - e[8], dot3(e + 4, ux), dot3(e + 4, uy), reach);
+                        const scWave_t wu = waveOf(dot3(e + 9, at), dot3(e + 9, ux), dot3(e + 9, uy), reach);
+                        const double au = hypot(wu.a, wu.b);
+                        if (!(ws.c + hypot(ws.a, ws.b) > 0 && wt.c + hypot(wt.a, wt.b) > 0
+                              && wb.c + hypot(wb.a, wb.b) > 0 && wu.c + au >= e[12] && wu.c - au <= e[13])) {
+                            continue;       // the rim reaches no point inside the ramp
+                        }
+                        // As a corner's (R3d): of the rim's points inside,
+                        // the deepest past each face among those past the
+                        // other two (and within the side's span) is the push
+                        // through that face that takes the whole rim out.
+                        // The extremes are at a wave's peak or where a bound
+                        // is met; the least of the three depths is greatest
+                        // where two are equal.
+                        const scWave_t st = { ws.a - wt.a, ws.b - wt.b, ws.c - wt.c };
+                        const scWave_t sb = { ws.a - wb.a, ws.b - wb.b, ws.c - wb.c };
+                        const scWave_t tb = { wt.a - wb.a, wt.b - wb.b, wt.c - wb.c };
+                        double cand[21];
+                        int nc = 0;
+                        cand[nc++] = atan2(ws.b, ws.a);
+                        cand[nc++] = atan2(wt.b, wt.a);
+                        cand[nc++] = atan2(wb.b, wb.a);
+                        nc += waveCrossing(&st, 0, cand + nc);
+                        nc += waveCrossing(&sb, 0, cand + nc);
+                        nc += waveCrossing(&tb, 0, cand + nc);
+                        nc += waveCrossing(&ws, 0, cand + nc);
+                        nc += waveCrossing(&wt, 0, cand + nc);
+                        nc += waveCrossing(&wb, 0, cand + nc);
+                        nc += waveCrossing(&wu, e[12], cand + nc);
+                        nc += waveCrossing(&wu, e[13], cand + nc);
+                        nc += waveCrossing(&ws, e[14], cand + nc);
+                        double inside = -INFINITY, insideAt = 0, insideD[3] = { 0, 0, 0 };
+                        double deepest[3] = { -INFINITY, -INFINITY, -INFINITY }, deepAt[3] = { 0, 0, 0 };
+                        for (int k = 0; k < nc; k++) {
+                            const double u = waveAt(&wu, cand[k]);
+                            const double d[3] = { waveAt(&ws, cand[k]), waveAt(&wt, cand[k]), waveAt(&wb, cand[k]) };
+                            if (u < e[12] || u > e[13] || d[0] > e[14]) {
+                                continue;   // beyond an end, or past the far side
+                            }
+                            const double least = fmin(d[0], fmin(d[1], d[2]));
+                            if (least > inside) {
+                                inside = least;
+                                insideAt = cand[k];
+                                for (int g = 0; g < 3; g++) {
+                                    insideD[g] = d[g];
+                                }
+                            }
+                            for (int g = 0; g < 3; g++) {
+                                if (d[(g + 1) % 3] > -1e-12 && d[(g + 2) % 3] > -1e-12 && d[g] > deepest[g]) {
+                                    deepest[g] = d[g];
+                                    deepAt[g] = cand[k];
+                                }
+                            }
+                        }
+                        if (!(inside > 0)) {
+                            continue;       // clear of the ramp
+                        }
+                        // Out through the face it came in by: the deepest
+                        // inside point's, where it was at the tick's start
+                        // (as world.c takes a side point no deeper than it
+                        // came in). Its depths then; of the faces it was not
+                        // past, the one it crossed latest in the tick. At a
+                        // shallow slope the push out through the top is the
+                        // least: a rim driven into the side at 15 degrees
+                        // went 3 mm in, the top chosen and left to the
+                        // footprint. Inside at the tick's start too (an older
+                        // overlap): the lesser push of the side's and the
+                        // bottom's, as a box's side point leaves a rim sunk
+                        // past a box top's edge sideways (out through the
+                        // top, nothing here answers it: a rim come down on a
+                        // 15 degree side edge sank 2.5 mm, where on a box's
+                        // edge it stopped at 1).
+                        int through = -1;
+                        {
+                            const double ib[3] = { centreBody[i][rim][0] + reach * cos(insideAt),
+                                                   centreBody[i][rim][1] + reach * sin(insideAt), centreBody[i][rim][2] };
+                            double was[3];
+                            qRotate(q0, ib, was);
+                            for (int a = 0; a < 3; a++) {
+                                was[a] += p0[a];
+                            }
+                            const double d0[3] = { e[3] - dot3(e, was), e[7] - dot3(e + 4, was), dot3(e + 4, was) - e[8] };
+                            double latest = -INFINITY;
+                            for (int g = 0; g < 3; g++) {
+                                if (d0[g] <= 0 && insideD[g] > d0[g]) {
+                                    const double when = -d0[g] / (insideD[g] - d0[g]);
+                                    if (when > latest) {
+                                        latest = when;
+                                        through = g;
+                                    }
+                                }
+                            }
+                        }
+                        if (through < 0) {
+                            through = deepest[2] < deepest[0] ? 2 : 0;
+                        }
+                        const double bestAt = deepAt[through];
+                        if (through == 1) {
+                            continue;       // out through the top: the footprint's, as on a box top
+                        }
+                        const double body[3] = { centreBody[i][rim][0] + reach * cos(bestAt),
+                                                 centreBody[i][rim][1] + reach * sin(bestAt), centreBody[i][rim][2] };
+                        double pt[3];
+                        qRotate(q, body, pt);
+                        for (int a = 0; a < 3; a++) {
+                            pt[a] += p[a];
+                        }
+                        if (!sc_world_ramp_side_open(sd, through, pt)) {
+                            continue;       // a seam: another solid against that face there
+                        }
+                        // By an open corner of the side (in reach, as the
+                        // corners' points take them): the corner's, which
+                        // weighs the end too. Taken here as well, the two
+                        // pushes turned a quad driven diagonally into a lip's
+                        // low end straight back where the corner alone slid
+                        // it along, and held top rims off a high end's
+                        // underside 0.6 to 0.8 mm.
+                        if (sc_world_ramp_side_open(sd, 0, pt)
+                            && ((e[15] != 0 && sc_world_ramp_side_open(sd, 3, pt))
+                                || (e[16] != 0 && sc_world_ramp_side_open(sd, 4, pt)))) {
+                            continue;
+                        }
+                        const double face[3] = { through == 0 ? e[0] : 0, through == 0 ? e[1] : 0, through == 2 ? -1 : 0 };
+                        made++;
+                        const int c = contacts;
+                        bool added;
+                        flags |= sideContact(body, sc_world_face_bit(face) | SC_WORLD_EDGE_FLAG | SC_WORLD_SLOPE_FLAG, p, v,
+                                             q, omW, p0, q0, dt, rw[c], normal[c], target[c], slip[c], &mu[c], pushAt[c],
+                                             &added);
+                        if (added) {
+                            sidePush(pushAt[c], anyFloor || anyScrub, pushHi, pushLo);
+                            active[c] = true;
+                            spec[c] = pulse[c] = false;
+                            rowRim[c] = -1;
+                            contacts++;
+                        }
                     }
                 }
             }

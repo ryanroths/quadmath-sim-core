@@ -54,17 +54,30 @@
 //     than 0.5 mm in, the same solid as a box beside it, and every pose the
 //     box's corner reaches reaches it (R3d's corner points; without them a
 //     duct went 18 mm in). From R4 the hull holds the duct off in 3 of the
-//     18 poses, the box's as the ramp's;
+//     18 poses, the box's as the ramp's (and from R4b a sloped side edge's
+//     points leave a rim by an open corner in reach to the corner's points:
+//     taken by both, the two pushes threw a quad straight back off a lip's
+//     low end, 3 poses unreached);
 //   - driven diagonally under a ramp's high end (20 and 30 degrees), the top
 //     rims 1 or 3 mm under its corner's bottom: within the corner's reach the
 //     underside is lower than at the corner, and the corner's points take a
 //     rim's height against its sloped planes there (R3d's slopes; without
-//     them 6.2 mm in at 20 degrees, 9 mm at 30). At 20 degrees no rim point
-//     more than 0.5 mm in; at 30, up to 4.6 mm (bound 5): an arc of a top
-//     rim past the side face and over the sloped bottom, between the rim's
-//     side point and its point furthest into the slope, which only the
-//     corner's points look at, and only near the corner (open: a ramp's
-//     sloped side edges).
+//     them 6.2 mm in at 20 degrees, 9 mm at 30). No rim point more than
+//     0.5 mm in, and every pose reached it. At 30 degrees a corner's point
+//     leaves by its face alone (R4b): weighed as a level, the sloped bottom's
+//     shallower push won at the point and was too deep to answer (3.7 and
+//     4.6 mm in);
+//   - driven level into a ramp's side where its top slopes along it (15, 25
+//     and 34 degrees, rising either way; a wall 1.2 m long, its corners out
+//     of reach), the rim's point nearest the side 0.5 to 4 mm over the top,
+//     yawed 0 and 30 degrees, 0.5 to 2 m/s, motors off: in the rim's plane
+//     the side and the sloped top make a corner, and the arc under the top
+//     and past the side is no side point's (R4b's sloped side edges; before,
+//     3.3 to 5.3 mm in). Over the first 15 ms from the first touch, no rim
+//     point more than 1 mm past the side while nearer it than the top (a
+//     box wall met with the rim over its top: 0.9 mm), and each flight
+//     touched it (360 points a rim here: the arc under the top can be
+//     shorter than 32 points' spacing);
 //
 //   node tests/node/ramp-sides.test.mjs [wasm]
 //
@@ -96,14 +109,14 @@ function rotate(q, v) {
 }
 const qMul = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
   a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
-// The rims' points (module frame): 4 ducts x 2 rims x 32.
-function rimPoints(c, q, state) {
+// The rims' points (module frame): 4 ducts x 2 rims x n (32).
+function rimPoints(c, q, state, n = 32) {
   const arm = c.plantDerived.arm, R = q.v('ductOuterRadius'), below = q.v('hullBelow'), h = q.v('ductHeight');
   const out = [];
   for (const [mx, my] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     for (const rim of [0, 1]) {
-      for (let k = 0; k < 32; k++) {
-        const a = k / 32 * 2 * Math.PI;
+      for (let k = 0; k < n; k++) {
+        const a = k / n * 2 * Math.PI;
         const b = [mx * arm + R * Math.cos(a), my * arm + R * Math.sin(a), -below + rim * h];
         const w = rotate(state.quat, b);
         out.push({ rim, p: w.map((x, i) => x + state.pos[i]) });
@@ -308,7 +321,7 @@ console.log("5. driven diagonally under a ramp's high end, the top rims just und
       (top - p[2]) * Math.cos(t), (p[2] - top + r.thick) * Math.cos(t));
   };
   for (const q of quads) {
-    for (const [deg, dl, bound] of [[20, 0.001, 0.0005], [30, 0.001, 0.005], [30, 0.003, 0.005]]) {
+    for (const [deg, dl, bound] of [[20, 0.001, 0.0005], [30, 0.001, 0.0005], [30, 0.003, 0.0005]]) {
       const k = Math.tan(deg * D);
       // 1 m up along x, 0.4 m wide; the corner at its high end, -y side.
       const r = { min: [0, -0.2], max: [1, 0.2], axis: 0, topAtMin: 0.8, topAtMax: 0.8 + k, thick: 0.2 };
@@ -338,6 +351,54 @@ console.log("5. driven diagonally under a ramp's high end, the top rims just und
       if (q.name === 'Air65') check(worst <= bound && unreached === 0, line);
       else console.log(`  info ${line}`);
     }
+  }
+}
+
+// ---- 6. a ramp's sloped side edge (R4b)
+console.log("6. driven level into a ramp's side where its top slopes along it, the rim's point nearest the side over the top: the sloped side edge");
+{
+  for (const q of quads) {
+    const rows = [];
+    for (const deg of [0, 15, 25, 34]) for (const dz of [0.0005, 0.002, 0.004]) for (const yaw of [0, 30]) for (const speed of [0.5, 1, 2]) for (const up of deg ? [-1, 1] : [1]) {
+      // A wall 80 mm thick, 1.2 m along y, its outer face at x 0.08, met from
+      // +x; its top rising along y (up), or level (0 deg: a box, the same flight).
+      const k = Math.tan(deg * D) * up;
+      const r = { min: [0, -0.6], max: [0.08, 0.6], axis: 1, topAtMin: 0.5 - 0.6 * k, topAtMax: 0.5 + 0.6 * k, thick: 0.5, id: 1 };
+      const w = deg ? { floorZ: 0, boxes: [], ramps: [r] } : { floorZ: 0, boxes: [{ min: [0, -0.6, 0], max: [0.08, 0.6, 0.5], id: 1 }], ramps: [] };
+      const top = (y) => 0.5 + k * y, cosT = Math.cos(deg * D);
+      const c = await SimCore.load(wasm, { trace: false });
+      c.configure({ diff: q.diff, plant: q.air, world: w });
+      c.step(50);
+      const arm = c.plantDerived.arm, R = q.v('ductOuterRadius');
+      const quat = [Math.cos(yaw * D / 2), 0, 0, Math.sin(yaw * D / 2)];
+      // The bottom rim of the duct nearest the side: its point nearest the
+      // side 2 mm off it, that duct at y 0, dz over the top there.
+      const near = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([mx, my]) => rotate(quat, [mx * arm, my * arm, -q.v('hullBelow')]))
+        .reduce((a, b) => (a[0] < b[0] ? a : b));
+      c.teleport({ pos: [0.082 - near[0] + R, -near[1], top(0) + dz - near[2]], quat, vel: [-speed, 0, 0] });
+      // The deepest a rim point gets past the side while nearer the side
+      // than the top, over the first 15 ms from the first touch (before a
+      // duct can settle on the top).
+      let first = null, worst = 0;
+      for (let t = 1; t <= 60; t++) {
+        c.step(1);
+        let touch = false;
+        for (const { p } of rimPoints(c, q, c.state, 360)) {
+          if (p[1] < -0.6 || p[1] > 0.6) continue;
+          const past = 0.08 - p[0], under = (top(p[1]) - p[2]) * cosT;
+          if (past > -0.0002 && under > 0) touch = true;
+          if (first !== null && t - first <= 15 && past > 0 && under >= past) worst = Math.max(worst, past);
+        }
+        if (touch && first === null) first = t;
+      }
+      rows.push({ deg, worst, touched: first !== null });
+    }
+    const box = rows.filter((x) => x.deg === 0), ramp = rows.filter((x) => x.deg > 0);
+    const worst = Math.max(...ramp.map((x) => x.worst)), touched = ramp.filter((x) => x.touched).length;
+    const per = [15, 25, 34].map((d) => `${d} deg ${(Math.max(...ramp.filter((x) => x.deg === d).map((x) => x.worst)) * 1e3).toFixed(2)}`).join(', ');
+    const line = `${q.name} 15, 25 and 34 deg, both ways along the side, the near point 0.5 to 4 mm over the top, yawed 0 and 30 deg, 0.5 to 2 m/s: past the side at most ${(worst * 1e3).toFixed(2)} mm (${per}; bound 1 mm), ${touched} of ${ramp.length} touched; a box wall, the rim over its top, ${(Math.max(...box.map((x) => x.worst)) * 1e3).toFixed(2)} mm`;
+    if (q.name === 'Air65') check(worst <= 0.001 && touched >= 0.9 * ramp.length, line);
+    else console.log(`  info ${line}`);
   }
 }
 

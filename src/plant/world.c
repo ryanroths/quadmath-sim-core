@@ -1149,7 +1149,11 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
             // out by what came in this tick and SIDE_CREEP_WU of what was
             // there before. Its kinds are the walls' (an end or a side) and
             // the undersides' (the sloped bottom), never a top (the rims').
-            const bool edge = (faceMask & SC_WORLD_EDGE_FLAG) != 0;
+            // An edge point leaves through its face: the edge's other face
+            // is not weighed against it (a vertical corner's other side; a
+            // sloped side edge's, or a sloped ramp's corner's, top or bottom,
+            // SC_WORLD_SLOPE_FLAG).
+            const bool edge = (faceMask & SC_WORLD_EDGE_FLAG) != 0, slope = (faceMask & SC_WORLD_SLOPE_FLAG) != 0;
             int least = -1;
             double leastD = INFINITY;
             bool out = false;
@@ -1159,7 +1163,7 @@ static __attribute__((noinline)) uint32_t rampsAt(const double cp[3], const doub
                 if (depth <= FACE_EPS && rampCovered(ri, f, cp)) {
                     continue;
                 }
-                const bool ignored = edge && ax != 1 && !(faceMask & FACE_BIT(ax, side));
+                const bool ignored = edge && (ax != 1 || slope) && !(faceMask & FACE_BIT(ax, side));
                 if (depth < (ignored ? -FACE_EPS : 0)) {
                     out = true;
                     break;
@@ -2341,6 +2345,102 @@ int sc_world_near_ramp_levels(const double centre[3], double reach, double zlo, 
         }
     }
     return n;
+}
+
+// The sloped side edges of the ramps sc_world_near found (R4b): where a side
+// (a face along the slope: a lip's outer face, a trough wall's) meets the
+// sloped top or bottom. Along such an edge the top rises past a level rim:
+// the rim's point furthest toward the side (at the duct's position along the
+// slope) can be over the top while an arc uphill of it is under the top and
+// past the side, and nothing answered that arc (a duct went 4.9 mm into a
+// slide's lip, crossing it, where the same lip as a box held it out). Each
+// side (module frame): its outward normal and measure along it, the top's
+// unit normal and the top's and bottom's measures along that, the slope's
+// unit direction and the side's span along it, and the ramp's width across
+// the side; those within reach (m) of centre across the floor whose height
+// there, plus or minus the slope's rise over reach, meets zlo..zhi. A flat
+// ramp's sides meet a level top, as a box's. Up to max; returns how many.
+static int rampSideRamp[SC_WORLD_RAMP_SIDE_CAP];
+static int rampSideFace[SC_WORLD_RAMP_SIDE_CAP];
+
+int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][17], int max)
+{
+    int n = 0;
+    if (max > SC_WORLD_RAMP_SIDE_CAP) {
+        max = SC_WORLD_RAMP_SIDE_CAP;
+    }
+    for (int at = 0; at < nearRampCount && n < max; at++) {
+        const int ri = nearRamps[at];
+        const scRamp_t *r = &ramps[ri];
+        if (r->k == 0) {
+            continue;
+        }
+        const int cax = 2 - r->sax;
+        const double m[3] = { -r->n[2], -r->n[0], r->n[1] };
+        const double w0[3] = { r->min[0], 0, r->min[2] };
+        const double dt = (m[0] * -w0[2] + m[1] * -w0[0] + m[2] * rampTopAt(r, w0)) / WS;
+        // The slope's direction: world x is module -y, world z module -x.
+        const double ua[3] = { r->sax == 2 ? -1 : 0, r->sax == 0 ? -1 : 0, 0 };
+        const double u0 = r->min[r->sax] / WS, u1 = r->max[r->sax] / WS;
+        const double u = ua[0] * centre[0] + ua[1] * centre[1];
+        const double zTop = (dt - m[0] * centre[0] - m[1] * centre[1]) / m[2];
+        const double rise = hypot(m[0], m[1]) / m[2] * reach;
+        if (!(zTop + rise >= zlo && zTop - r->thick / WS - rise <= zhi)) {
+            continue;
+        }
+        for (int side = -1; side <= 1 && n < max; side += 2) {
+            // The side's outward normal: world cax's side, in the module frame.
+            const double ns[3] = { cax == 2 ? -side : 0, cax == 0 ? -side : 0, 0 };
+            const double ds = side * (side > 0 ? r->max[cax] : r->min[cax]) / WS;
+            const double across = ns[0] * centre[0] + ns[1] * centre[1] - ds;
+            if (!(hypot(fmax(0, fmax(u0 - u, u - u1)), across) <= reach)) {
+                continue;
+            }
+            double *e = sides[n];
+            e[0] = ns[0];
+            e[1] = ns[1];
+            e[2] = 0;
+            e[3] = ds;
+            e[4] = m[0];
+            e[5] = m[1];
+            e[6] = m[2];
+            e[7] = dt;
+            e[8] = dt - m[2] * r->thick / WS;
+            e[9] = ua[0];
+            e[10] = ua[1];
+            e[11] = 0;
+            e[12] = u0;
+            e[13] = u1;
+            e[14] = (r->max[cax] - r->min[cax]) / WS;
+            // Its corners at the span's start and finish: listed by
+            // sc_world_near_ramp_edges (the same test), the corner's points
+            // take the ramp's footprint there.
+            for (int end = 0; end < 2; end++) {
+                double w[3] = { 0, 0, 0 };
+                w[cax] = side > 0 ? r->max[cax] : r->min[cax];
+                w[r->sax] = end ? r->max[r->sax] : r->min[r->sax];
+                const double top = rampTopAt(r, w), lean = fabs(r->k) * reach;
+                e[15 + end] = top / WS + lean >= zlo && (top - r->thick) / WS - lean <= zhi
+                              && hypot(-w[2] / WS - centre[0], -w[0] / WS - centre[1]) <= reach;
+            }
+            rampSideRamp[n] = ri;
+            rampSideFace[n] = side > 0 ? 3 : 2;
+            n++;
+        }
+    }
+    return n;
+}
+
+// Whether side s of the last sc_world_near_ramp_sides is the ramp's surface
+// at a module-frame point by it, through its side (0), its top (1), its
+// bottom (2), or its end at the span's start (3) or finish (4): not a seam
+// (another solid against it there).
+bool sc_world_ramp_side_open(int s, int through, const double at[3])
+{
+    static const int FACE[5] = { -1, 4, 5, 0, 1 };
+    double cp[3];
+    mod2world(at, cp);
+    return !rampCovered(rampSideRamp[s], through == 0 ? rampSideFace[s] : FACE[through], cp);
 }
 
 // Whether edge e (of the last sc_world_near_edges) is a corner of the solid
