@@ -9462,7 +9462,7 @@ Layout 64d917e730ed. Ryan's go (2026-12-03) on the R4b report: apply the `hullRa
 
 ### Which functions, measured
 
-Each candidate against the build without it, 16 alternating rounds, quadmath 0fcd79e's 12 maps, `tools/tickcost.mjs`, quiet-checked before and total CPU sampled every 5 s. Cells are floor / open air / box top, us; a minus is the candidate cheaper. The rule set before measuring: kept if every Depot and House cell is lower in two runs.
+Each candidate against the build without it, 16 alternating rounds, quadmath 0fcd79e's 12 maps, `tools/tickcost.mjs`, quiet-checked before and total CPU sampled every 5 s. Cells are floor / open air / box top, us; a minus is the candidate cheaper. The rule, set after batch 1 and before the clean runs: kept if every Depot and House cell is lower in two runs.
 
 | Candidate (against) | Run | Depot | House | Bando | Verdict |
 |---|---|---|---|---|---|
