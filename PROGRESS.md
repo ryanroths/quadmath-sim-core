@@ -9523,3 +9523,35 @@ Ryan's call on the R4b report: the sloped side edges stop at R4b. Whether sloppy
 - **More rocking:** the tilt rate reverses 128 times on the flat ramp and 121 on bed1 over the 48 landings, 78 on the box.
 - **Attribution:** the missing rows are the known difference between the box and the flat ramp; no control isolates them (a ramp with rows does not exist until R5).
 - **Powered entries onto bed2 (30 deg, run-all's ramp-slide)**: 2 to 4 m/s, 0 to 9 deg in, no hop (0.00 mm), without the rows.
+
+## 2026-12-03 | Phase 2 | Ramps, R5: the speculative rows on a ramp's top (not released)
+
+Layout 64d917e730ed. Ryan (2026-12-03): do R5 now; he flies once, on a bundle that includes it, because the near-flat dead touchdown on a ramp is the moment of a slide disarm. Branch `contact/ramp-r5` (stacked on `contact/ramp` bb9e1f5, in its own worktree so R4c's queued cost run kept measuring R4c).
+
+### What changed
+
+- **`sc_world_gap_below` sees ramp tops** (world.c): the highest ramp top under the point, among the ramps `sc_world_near` found, competes with the floor and the box tops; `*overRamp` and the top's normal (module frame) come back with the gap. With no ramp near, the loop is empty and the boxes' arithmetic is as before.
+- **The plant takes that row along the top's normal** (plant.c, the speculative block): the gap along it (the vertical gap times its up component) and the rim's speed into it (`-(v + omega x r) . n`), with the world's answer to that speed (`sc_world_support_bounce`) as on a box top; the row's normal and target along n. No pulse over a ramp (box tops keep the one-tick answer too).
+- **dist aa60ac72** (R4c: a389c2a0). Commit c19df73.
+
+### What it does, measured (`tests/node/ramp-spec.test.mjs`, in run-all)
+
+Both quads, crash x4, motors off, the Playground fixture:
+
+| | R5 | R4c (no rows) | Vertical row (mutation) |
+|---|---|---|---|
+| 1. Flat ramp against its box twin, 48 landings: largest one-tick change of omega, off the box's | 0.00 rad/s in every pose; reversals 78 (box 78) | 6 poses off, up to 36 rad/s (Fractal75, 1 deg, 1 m/s: 44.0 against 7.9); reversals 128 | 0.00 (flat: vertical is the normal) |
+| 2. Sliding down bed1 (34 deg) at 2-3 m/s, touching down 1-4 deg off it at 0.3-1 m/s, 72 poses, against a level box top | at most 4.9 rad/s above the box's; reversals 90 (box 111) | 21.1 above (Air65, 1 deg, 1 m/s in: 58.7 against 37.6); reversals 180 | 65.7 above |
+| 3. Grazing down bed1 at 3 m/s, the high rims 1-3 mm above it | as the box: off the bed at most 0.02 m/s, \|omega\| 1.9-4.1 rad/s (box 2.0-4.3) | as the box | off the bed up to 2.06 m/s, \|omega\| up to 52 rad/s |
+
+- The gates: 1, within 0.5 rad/s pose by pose and 5 reversals; 2, no pose more than 8 rad/s above the box's and no more reversals; 3, no more than the box's plus 0.1 m/s off the bed and 1 rad/s. Each section fails on a build without its piece: 1 and 2 on R4c, 2 and 3 on the vertical row.
+- **The 4.9 rad/s in 2 is the slope's own**, not the rows': the same pose (Fractal75, 2 deg, 0.6 m/s in) is 5.5 against the box's 0.6 with and without them, and in the dead landings too.
+- **The other ramp tests on R5:** all pass; their numbers move a little and the right way. Up the slide onto the deck, omega's largest change in a tick 0.41 to 0.29 rad/s (Air65). The Fractal75's level powered entries onto bed2 no longer hop (0.2 / 0.3 / 0.6 mm at 2 / 3 / 4 m/s to 0.0). Slide exits within 0.01 m/s.
+
+- **The lip entries (R4b's known limit) do not move.** The same 1920 lip entries and 2688 side-and-edge entries as R4b's probe (both quads, 2 and 4 m/s, dead and powered): rim points over 1 mm the same in every group but two, each one fewer (Fractal75 4 m/s, dead 68 to 67, powered 60 to 59); the deepest newly deeper entry +0.91 mm (Fractal75 4 m/s dead, lipN3 at 40 deg, 3 mm low, yaw 45); the largest kick in a group the same but one, Fractal75 4 m/s dead 93.5 to 100.1 rad/s (the box's 99.4). The known limit stands as written for R4b.
+
+### Replay, run-all, cost
+
+- **Replay (aa60ac72): 88 of 88 sessions identical every tick** on 22 worlds (10.8 min, a busy machine); the controls as expected. Box maps cannot see R5: with no ramp near, `gap_below`'s ramp loop is empty.
+- **run-all: 33 passed, 2 skipped as marked** (ramp-spec is the 33rd).
+- **Cost: not measured yet.** The machine has had other sessions' tests on it all afternoon; the run (v010 vs R5, R4c vs R5, v010 vs R5 again, CPU sampled) is queued for a quiet machine. Expected near R4c's: on box maps the new work is one empty loop per speculative point.
