@@ -1119,8 +1119,10 @@ static bool rampCrossedInOpen(int ri, int f, const double start[3], const double
     // No seams yet (R2): every ramp face is a surface.
 // Walked in a function of its own, called only with ramps in the world: in
 // resolvePoint's body it slowed a tick 2 to 4 % on a map of no ramps (the
-// boxes' loop compiled differently). best: the boxes' best so far, replaced
-// by a better ramp face (best->ramp its number, else -1).
+// boxes' loop compiled differently). The link inlines it into resolvePoint
+// all the same, and that measures as the cheaper build (OUT_OF_LINE, above
+// resolvePoint). best: the boxes' best so far, replaced by a better ramp
+// face (best->ramp its number, else -1).
 typedef struct {
     int ramp, face, rank;
     double depth;
@@ -1380,6 +1382,19 @@ static __attribute__((noinline)) void rampRespond(int ri, int f, double depth, d
     }
     rampTouch(r, f, into, crashed, !pad);
 }
+
+// OUT_OF_LINE (R4c). emcc's -O2 link (binaryen) inlines a function with one
+// caller whatever C's noinline says. Inlined, hullRamps' body in sc_step
+// (by way of sc_world_hull) slowed a tick on maps with no ramps, where it
+// never runs; rampRespond's in resolvePoint measured the same way (one run).
+// A call through a volatile pointer is never inlined: those two go that way.
+// Each ramp function was measured, none assumed: the others (rampsAt,
+// drivesInRamps, nearRampsIn) stay where the link puts them, because out
+// of line they did not help (rampsAt made the Depot slower). The numbers
+// are in PROGRESS, "Ramps, R4c". The arithmetic is the same either way
+// (the replay is identical).
+static void (*volatile rampRespondCall)(int, int, double, double, bool, double[3], double[3], double[3], bool, double,
+                                        double, double, double, bool *, bool *, bool *) = rampRespond;
 
 // One contact point against the floor and the boxes (H:3150-3204, with the
 // changes above), in world units. pad: the floor plane is raised by
@@ -1745,8 +1760,8 @@ static uint32_t resolvePoint(double cp[3], double cv[3], const double start[3], 
         forceBegan = false;
         if (bestRamp >= 0) {
             flags |= 2 | 4;
-            rampRespond(bestRamp, bestRampFace, bestDepth, bestRampReach, (faceMask & ALL_FACES) != ALL_FACES, cp, cv,
-                        omega, pad, wallRest, bounceScale, crashScale, spinScale, &scrub, &wallHit, &otherHit);
+            rampRespondCall(bestRamp, bestRampFace, bestDepth, bestRampReach, (faceMask & ALL_FACES) != ALL_FACES, cp, cv,
+                            omega, pad, wallRest, bounceScale, crashScale, spinScale, &scrub, &wallHit, &otherHit);
             continue;
         }
         if (bestBox < 0) {
@@ -3144,6 +3159,10 @@ static __attribute__((noinline)) int hullRamps(scHull_t *h, const double start[S
     return count;
 }
 
+// Called through a pointer so it stays out of sc_step (OUT_OF_LINE, above resolvePoint).
+static int (*volatile hullRampsCall)(scHull_t *, const double[SC_HULL_POINTS][3], scHull_t *, bool *,
+                                     sc_hull_contact_t *, int, int) = hullRamps;
+
 int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HULL_POINTS][3],
                   sc_hull_contact_t *out, int max)
 {
@@ -3229,7 +3248,7 @@ int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HUL
         count = hullKeep(out, count, max, &c);
     }
     if (rampCount > 0) {
-        count = hullRamps(&h, start, &h0, &start0, out, count, max);
+        count = hullRampsCall(&h, start, &h0, &start0, out, count, max);
     }
     return count;
 }
