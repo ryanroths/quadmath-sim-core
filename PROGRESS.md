@@ -9548,10 +9548,26 @@ Both quads, crash x4, motors off, the Playground fixture:
 - **The 4.9 rad/s in 2 is the slope's own**, not the rows': the same pose (Fractal75, 2 deg, 0.6 m/s in) is 5.5 against the box's 0.6 with and without them, and in the dead landings too.
 - **The other ramp tests on R5:** all pass; their numbers move a little and the right way. Up the slide onto the deck, omega's largest change in a tick 0.41 to 0.29 rad/s (Air65). The Fractal75's level powered entries onto bed2 no longer hop (0.2 / 0.3 / 0.6 mm at 2 / 3 / 4 m/s to 0.0). Slide exits within 0.01 m/s.
 
-- **The lip entries (R4b's known limit) do not move.** The same 1920 lip entries and 2688 side-and-edge entries as R4b's probe (both quads, 2 and 4 m/s, dead and powered): rim points over 1 mm the same in every group but two, each one fewer (Fractal75 4 m/s, dead 68 to 67, powered 60 to 59); the deepest newly deeper entry +0.91 mm (Fractal75 4 m/s dead, lipN3 at 40 deg, 3 mm low, yaw 45); the largest kick in a group the same but one, Fractal75 4 m/s dead 93.5 to 100.1 rad/s (the box's 99.4). The known limit stands as written for R4b.
+- **The lip entries (R4b's known limit): nearly unchanged, and one group's top kick now above the box's.** R4b's probe again (both quads, 2 and 4 m/s, dead and powered). Of the 1920 lip entries, rim points over 1 mm are the same in 6 of 8 groups and one fewer in the other two (Fractal75 4 m/s, dead 68 to 67, powered 60 to 59). Paired by pose, 6 entries are deeper than on R4b and 8 shallower; the deepest change is +0.91 mm (Fractal75 4 m/s dead, lipN3 at 40 deg, 3 mm low, yaw 45). By class over the 2688 side-and-edge entries, the counts move by one or two either way, and each class's deepest is R4b's or up to 0.03 mm less. The group-maximum kicks are R4b's in 7 of 8 groups. In the eighth (Fractal75 4 m/s dead) the kick goes from 93.5 to 100.1 rad/s, now above the box edge's 99.4, so the kicks are above the box's in 6 of 8 groups (R4b: 5). Otherwise the known limit stands as written for R4b.
 
 ### Replay, run-all, cost
 
 - **Replay (aa60ac72): 88 of 88 sessions identical every tick** on 22 worlds (10.8 min, a busy machine); the controls as expected. Box maps cannot see R5: with no ramp near, `gap_below`'s ramp loop is empty.
 - **run-all: 33 passed, 2 skipped as marked** (ramp-spec is the 33rd).
-- **Cost: not measured yet.** The machine has had other sessions' tests on it all afternoon; the run (v010 vs R5, R4c vs R5, v010 vs R5 again, CPU sampled) is queued for a quiet machine. Expected near R4c's: on box maps the new work is one empty loop per speculative point.
+- **Cost of aa60ac72, all 12 maps inside 2 us.** Measured 14:00 to 14:05. Each block waited for a quiet machine (no other session's tests, twice 10 s apart, CPU 12 % or less) and was CPU-sampled on its own (median 7 to 8 %, max 10.3 % at most); a run at 13:46, overlapped by another session's tests, was thrown away.
+  - v010 against R5: worst cell +0.61 us (Gym box top), +0.44 in the repeat (Depot open air). Open air +0.16 to +0.45 on every map, as R4c's.
+  - R4c against R5 directly: every box top higher, +0.02 to +0.49 (Depot); open air and the floor -0.11 to +0.13. So R5 costs about 0.1 to 0.2 us a tick on a box top: more than the one empty loop predicted; the speculative block's own new arithmetic (the normal and the branch per point) is the likely rest.
+
+### R4c's `rampRespond` pointer call: its second run (not confirmed)
+
+The same quiet session, P1 (`hullRamps` alone) against R4c (P1 + `rampRespond`), two runs; the rule as written for this batch before it ran: kept if every Depot and House cell is lower in both. Cells floor / open air / box top, us:
+
+| Run | Depot | House |
+|---|---|---|
+| A (13:54, CPU median 8 %) | -0.32 / -0.27 / -0.46 | -0.34 / -0.15 / -0.42 |
+| C (13:58, CPU median 7 %) | -0.35 / -0.23 / **+0.33** | -0.22 / -0.16 / -0.59 |
+| (batch 1, disturbed) | -0.54 / -0.45 / -0.51 | -0.27 / -0.13 / -0.51 |
+
+- Five of the six cells are lower in every run, by 0.15 to 0.6 us. The Depot's box top, the budget's worst cell, is +0.33 in run C. So not confirmed: likely worth 0.2 to 0.3 us on the Depot and the House, not shown on the worst cell.
+- Ryan's rule (2026-12-03): not confirmed, undo it and replay. Undone in the next commit; restoring it is one line.
+- The same session's R4b against P1 (`hullRamps` alone): every Depot and House cell lower again (-0.25 / -0.33 / -0.31, -0.20 / -0.21 / -0.04).
