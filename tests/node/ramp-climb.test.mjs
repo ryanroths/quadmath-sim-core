@@ -145,8 +145,8 @@ const check = (ok, what) => {
 // wall where the walls are full (3 mm, rolled into it), at the middle height.
 const WAYS = { middle: null, 'riding the floor': 'floor', 'pressed up into the roof': 'roof', 'pressed into the east wall': 'wall' };
 
-async function climb(q, way) {
-  const c = await SimCore.load(wasm, { trace: false });
+async function climb(q, way, { trace = false } = {}) {
+  const c = await SimCore.load(wasm, { trace });
   c.configure({ diff: q.diff, plant: q.air, world });
   const ch = [1500, 1500, 1500, 1000, 1000, 2000, 1000, 1000];
   const tick = () => {
@@ -242,6 +242,7 @@ async function climb(q, way) {
     if (!r.armed || r.crashed) { r.end = t.pos.map((x) => +x.toFixed(2)); break; }
   }
   if (!r.end) r.end = c.state.pos.map((x) => +x.toFixed(2));
+  if (trace) r.hash = c.traceHash();
   return r;
 }
 
@@ -262,5 +263,15 @@ for (const [label, way] of Object.entries(WAYS)) {
     if (way) check(r.touched[way], `${q.name}: it touched the ${way} (a ramp contact with the ${way} the nearest surface)`);
   }
 }
+
+// D1 on the ramp world: the roof's touch-and-drop climb (the most contacts:
+// 25 and more on floor, roof and walls), run twice on fresh instances with
+// the trace on, gives the same trace.
+console.log('D1 on the ramp world: touching the roof, twice on fresh instances, the trace hashes');
+for (const q of quads) {
+  const a = await climb(q, 'roof', { trace: true }), b = await climb(q, 'roof', { trace: true });
+  check(a.hash === b.hash && a.overDeckMs !== null, `${q.name}: ${a.hash.slice(0, 16)} ${b.hash.slice(0, 16)} (${a.contacts} contact events)`);
+}
+
 console.log(failures ? `ramp-climb: ${failures} FAILED` : 'ramp-climb: PASS');
 process.exit(failures ? 1 : 0);

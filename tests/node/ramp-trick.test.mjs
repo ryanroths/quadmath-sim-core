@@ -131,9 +131,9 @@ const check = (ok, what) => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`);
 };
 
-async function trick(q, slideName, dir) {
+async function trick(q, slideName, dir, { trace = false } = {}) {
   const sl = SLIDES[slideName];
-  const c = await SimCore.load(wasm, { trace: false });
+  const c = await SimCore.load(wasm, { trace });
   c.configure({ diff: q.diff, plant: q.air, world });
   const ch = [1500, 1500, 1500, 1000, 1000, 1000, 1000, 1000];
   let frame = false;
@@ -210,6 +210,7 @@ async function trick(q, slideName, dir) {
     }
     if (rearmK === null && along(s) < sl.endAt) { r.error = `reached the end disarmed (dead ${disarmedK === null ? 'never' : `${k - disarmedK} ms`})`; break; }
   }
+  if (trace) r.hash = c.traceHash();
   return r;
 }
 
@@ -237,5 +238,18 @@ for (const slideName of Object.keys(SLIDES)) {
     }
   }
 }
+
+// D1 on the ramp world: each slide's disarm, run twice on fresh instances
+// with the trace on (SHA-256 over the state block and Betaflight's readouts
+// at the end of every tick), gives the same trace.
+console.log('D1 on the ramp world: each run twice on fresh instances, the trace hashes');
+for (const slideName of Object.keys(SLIDES)) {
+  for (const q of quads) {
+    const dir = q.name === 'Air65' ? 'forward' : 'backward';
+    const a = await trick(q, slideName, dir, { trace: true }), b = await trick(q, slideName, dir, { trace: true });
+    check(a.hash === b.hash && !a.error, `${slideName}, ${q.name} ${dir}: ${a.hash.slice(0, 16)} ${b.hash.slice(0, 16)}`);
+  }
+}
+
 console.log(failures ? `ramp-trick: ${failures} FAILED` : 'ramp-trick: PASS');
 process.exit(failures ? 1 : 0);
