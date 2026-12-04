@@ -9785,3 +9785,9 @@ Ryan's ruling: the page's "nothing new in motion" rests on the replay's 7,766 ch
   2. re-run the 88/88 replay on the merge;
   3. push, and open PR 2.
 - **What can still move the base:** the physics session's report on the Fractal75 sliding off box-top edges on its pack contact. If that fix lands in sim-core, the ramps are replayed against it and the slide-trick test is re-run before PR 2.
+
+### PR 26 merged; main merged in (2026-12-04)
+
+- **main:** PR 26 merged as 74e9fb8, whose tree is the same as 1b9e066's.
+- **The merge:** main merged into `contact/ramp-r5` as 897ecdd. Its tree is the same as 4fee064's, and the wasm is still b24dd04c.
+- **Replay on the merge:** 88 of 88 sessions identical every tick against main's tree (10,428 flights, 22 worlds, 8.5 min). Every control is as expected.
