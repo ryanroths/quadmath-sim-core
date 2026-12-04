@@ -112,6 +112,11 @@ static double pulseIn[FOOTPRINT_MAX];       // m/s into the surface at the touch
 static double pulseOut[FOOTPRINT_MAX];      // m/s out at the end (the world's bounce)
 static bool rimStood[FOOTPRINT_MAX];        // the point stood on the floor or a box top last tick
 static int sinceAir;                        // ticks the footprint has stood on something since it last stood on nothing
+// One landing, one bounce (v0.10.0, PB_CONTACT_SHARE): the speed out the
+// first rim or pack corner to start its pulse in this landing took.
+static bool landingSet;
+static double landingOut;
+static int landingFirst;             // the footprint point whose pulse started the landing
 static bool posePending;
 static double poseNext[10];
 
@@ -281,6 +286,30 @@ static double pulseTarget(int k, double dt)
     return -pulseIn[k] + (pulseIn[k] + pulseOut[k]) * 0.5 * (1 - cos(0.5 * TWO_PI * tau));
 }
 
+// The speed out for footprint point k (a rim or pack corner) starting its
+// pulse this tick (PB_CONTACT_SHARE): the first one in the landing keeps its
+// own and sets the landing's; a later one blends from its own to the
+// landing's, and joins the landing's pulse that far into it, so the landing
+// ends together (a later pulse run on alone after the first one's ended
+// pushed the far side up by itself and spun the quad over).
+static double landingShare(int k, double out)
+{
+    const double share = blk[PB_CONTACT_SHARE];
+    if (!(share > 0)) {
+        return out;
+    }
+    if (!landingSet) {
+        landingSet = true;
+        landingOut = out;
+        landingFirst = k;
+        return out;
+    }
+    if (pulseTick[landingFirst] > 0) {
+        pulseTick[k] = (int)lround(share * pulseTick[landingFirst]);
+    }
+    return out + share * (landingOut - out);
+}
+
 static void pulsesReset(bool standing)
 {
     for (int i = 0; i < FOOTPRINT_MAX; i++) {
@@ -289,6 +318,7 @@ static void pulsesReset(bool standing)
         rimStood[i] = standing;
     }
     sinceAir = standing ? 1 << 20 : 0;
+    landingSet = false;
 }
 
 static void restState(void)
@@ -396,7 +426,12 @@ int sc_plant_configure(const double *block, int count)
                                         && block[PB_CONTACT_REST] <= 1 && block[PB_FLOOR_FRICTION] >= 0
                                         && block[PB_PACK_LENGTH] >= 0 && block[PB_PACK_LENGTH] <= block[PB_WHEELBASE]
                                         && block[PB_PACK_WIDTH] >= 0 && block[PB_PACK_WIDTH] <= block[PB_WHEELBASE]
-                                        && fabs(block[PB_PACK_DROP]) <= 0.05 && fabs(block[PB_PACK_X]) <= block[PB_WHEELBASE])) {
+                                        && fabs(block[PB_PACK_DROP]) <= 0.05 && fabs(block[PB_PACK_X]) <= block[PB_WHEELBASE]
+                                        && block[PB_CONTACT_LOSS] >= 0 && block[PB_CONTACT_LOSS] <= 5
+                                        && block[PB_CONTACT_CAP] >= 0 && block[PB_CONTACT_SHARE] >= 0
+                                        && block[PB_CONTACT_SHARE] <= 1 && block[PB_WALL_LOSS] >= 0
+                                        && block[PB_WALL_LOSS] <= 5 && block[PB_WALL_CAP] >= 0
+                                        && block[PB_FLOOR_FRICTION_INV] <= 10)) {
             return SC_ERR_BAD_ARG;
         }
     }
@@ -1618,6 +1653,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
     }
     if (inOpen) {
         sinceAir = 0;
+        landingSet = false;
         for (int k = 0; k < footprintCount; k++) {
             rimStood[k] = false;
         }
@@ -1639,6 +1675,9 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
         // each rim's touch letting the quad on down, held it at 0.12 m/s
         // into the floor and wobbling at 2.8 rad/s for good, motors off.
         sinceAir = standing ? (sinceAir < (1 << 20) ? sinceAir + 1 : sinceAir) : 0;
+        if (sinceAir == 0) {
+            landingSet = false;
+        }
         const bool landing = pulses && standing && sinceAir * dt <= pulseLen + 0.5 * dt;
         if ((standing || pulses) && nearGround) {
             if (nearBoxes < 0) {
@@ -1659,7 +1698,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     if (pulseTick[k] < 0 && !rimStood[k] && landing && down >= PULSE_MIN && !crashed) {
                         pulseTick[k] = 0;       // a touch: the pulse starts
                         pulseIn[k] = down;
-                        pulseOut[k] = out;
+                        pulseOut[k] = landingShare(k, out);
                     }
                     if (pulseTick[k] >= 0) {
                         const double tgt = pulseTarget(k, dt);
@@ -1697,7 +1736,7 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
                     && !crashed) {
                     pulseTick[k] = 0;           // meets it within the tick: the landing's pulse starts
                     pulseIn[k] = down;
-                    pulseOut[k] = out;
+                    pulseOut[k] = landingShare(k, out);
                 }
                 if (rim && pulses && pulseTick[k] >= 0) {
                     tgt = pulseTarget(k, dt);
@@ -1747,7 +1786,16 @@ static uint32_t footprintContact(double p[3], double v[3], const double q[4], do
     // edge, which the world answers as the floor, takes it too. The parity
     // model (floorFriction 0) keeps the world's answer.
     if (!inOpen) {
-        const double mus = blk[PB_FLOOR_FRICTION];
+        // Upside down (v0.10.0, PB_FLOOR_FRICTION_INV): the cap blends from
+        // floorFriction at the horizon to the inverted value at body up
+        // straight down; below 0, floorFriction at every attitude.
+        double mus = blk[PB_FLOOR_FRICTION];
+        if (blk[PB_FLOOR_FRICTION_INV] >= 0) {
+            const double upZ = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
+            if (upZ < 0) {
+                mus += (blk[PB_FLOOR_FRICTION_INV] - mus) * -upZ;
+            }
+        }
         for (int c = 0; c < contacts && mus > 0; c++) {
             if (!active[c] || spec[c] || (rowRim[c] < 0 && !hullTop[c]) || !(normal[c][2] > 0.5) || mu[c] >= 0) {
                 continue;
@@ -1908,6 +1956,11 @@ void sc_plant_step(double dt)
     // The floor's and box tops' restitution (world.c ductHit): the physical
     // model's own, or quadmath's (the parity model, and PB_CONTACT_REST below 0).
     sc_world_set_contact_restitution(model == SC_MODEL_PHYSICAL ? blk[PB_CONTACT_REST] : -1);
+    if (model == SC_MODEL_PHYSICAL) {
+        sc_world_set_contact_law(blk[PB_CONTACT_LOSS], blk[PB_CONTACT_CAP], blk[PB_WALL_LOSS], blk[PB_WALL_CAP]);
+    } else {
+        sc_world_set_contact_law(0, 0, 0, 0);
+    }
     if (posePending) {
         memcpy(sc_plant.pos, poseNext, 3 * sizeof(double));
         memcpy(sc_plant.quat, poseNext + 3, 4 * sizeof(double));

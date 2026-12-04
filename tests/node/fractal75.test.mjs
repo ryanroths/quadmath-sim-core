@@ -23,7 +23,7 @@ const close = (a, b, rel) => Math.abs(a / b - 1) <= rel;
 
 // ---- Sources and flags ----
 {
-  assert.equal(plantBlock(f75).length, 62, 'every plant field present and finite');
+  assert.equal(plantBlock(f75).length, 68, 'every plant field present and finite');
   for (const [k, v] of Object.entries(V)) {
     assert.ok(typeof v.source === 'string' && v.source.trim().length > 0, `${k} has a source`);
     assert.ok(['high', 'medium', 'low'].includes(v.confidence), `${k} has a confidence`);
@@ -33,12 +33,13 @@ const close = (a, b, rel) => Math.abs(a / b - 1) <= rel;
     if (v.measured === false) assert.ok(v.flag, `${k} is not measured and carries a flag`);
   }
   for (const k of ['hullBelow', 'hullAbove']) assert.equal(V[k].flag.startsWith('estimated, measure with pack before #15'), true, `${k}: the owner's flag`);
-  for (const k of ['cgHeight', 'packBottom']) assert.equal(f75.measured[k].flag, 'estimated, measure with pack before #15', `measured.${k}: the owner's flag`);
+  assert.equal(f75.measured.cgHeight.flag, 'estimated, measure with pack before #15', "measured.cgHeight: the owner's flag");
   // The plan drag on both airframes (owner decision 2026-11-03).
   const PLAN_FLAG = 'effective plan drag, absorbs inflow, refit when the inflow model lands';
   assert.equal(V.cdAPlan.flag, PLAN_FLAG, 'Fractal75 cdAPlan (fitted): the owner flag');
   assert.equal((await json('airframes/air65.json')).values.cdAPlan.flag, PLAN_FLAG, 'Air65 cdAPlan (derived): the same flag');
-  assert.equal(f75.measured.packBottom.value, null, 'the pack bottom is unknown');
+  assert.equal(f75.measured.packBottom.value, 0.011, "the pack bottom: 11 mm below the duct bottoms (owner's calipers, 2026-11-30)");
+  assert.equal(V.packDrop.value, f75.measured.packBottom.value, 'values.packDrop is the measured pack bottom');
   assert.equal(f75.measured.mahCharger.value, null, 'the charger mAh is missing');
   assert.ok(/missing/.test(f75.measured.mahCharger.flag));
   assert.ok(/missing/.test(f75.measured.stepLog.flag));

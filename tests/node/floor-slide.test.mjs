@@ -31,11 +31,14 @@ const AT = 1;               // m/s: the speed the two frictions' decelerations a
 
 async function slide(air, diff) {
   const v = (k) => air.values[k].value;
+  // The lowest points: the duct bottoms, or the pack's underside when the
+  // airframe has one (the Fractal75 from v0.10.0, owner's calipers).
+  const low = v('hullBelow') + (v('packLength') > 0 && v('packWidth') > 0 ? Math.max(0, v('packDrop')) : 0);
   const core = await SimCore.load(wasm, { trace: false });
   core.configure({ diff, plant: air, world: { floorZ: 0, boxes: [] } });
   core.step(100);
-  // Level, the duct bottoms 0.2 mm over the floor.
-  core.teleport({ pos: [0, 0, v('hullBelow') + 0.0002], quat: [1, 0, 0, 0], vel: [V0, 0, 0] });
+  // Level, the lowest points 0.2 mm over the floor.
+  core.teleport({ pos: [0, 0, low + 0.0002], quat: [1, 0, 0, 0], vel: [V0, 0, 0] });
   core.step(1);
   const x0 = core.state.pos[0];
   const vx = [];
@@ -45,7 +48,7 @@ async function slide(air, diff) {
     const s = core.state;
     const up = 1 - 2 * (s.quat[1] ** 2 + s.quat[2] ** 2);
     tiltMax = Math.max(tiltMax, Math.acos(Math.min(1, up)) * 180 / Math.PI);
-    if (t > 50) zMax = Math.max(zMax, s.pos[2] - v('hullBelow'));
+    if (t > 50) zMax = Math.max(zMax, s.pos[2] - low);
     vx.push(s.vel[0]);
     if (Math.hypot(s.vel[0], s.vel[1]) < 0.005) {
       stopMs = t;
@@ -62,8 +65,6 @@ for (const [name, airframeFile, diffFile] of quads) {
   const air = JSON.parse(await readFile(new URL(airframeFile, root), 'utf8'));
   const diff = await readFile(new URL(diffFile, root), 'utf8');
   const v = (k) => air.values[k].value;
-  // No pack in either airframe yet: the duct bottoms are the lowest points.
-  assert.ok(!(v('packLength') > 0 && v('packWidth') > 0), `${name}: no pack (the pose puts the duct bottoms lowest)`);
   const run = await slide(air, diff);
   const half = JSON.parse(JSON.stringify(air));
   half.values.floorFriction.value = v('floorFriction') / 2;
