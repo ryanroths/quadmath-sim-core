@@ -35,8 +35,10 @@ const PLAN_NOW = ['sc_abi_version', 'sc_boot', 'sc_eeprom_ptr', 'sc_eeprom_size'
   'sc_rx_link', 'sc_set_rx_rate', 'sc_step', 'sc_state_ptr', 'sc_fc_ptr', 'sc_events_ptr', 'sc_events_len',
   'sc_events_clear', 'sc_fault'];
 const PLAN_M4 = ['sc_plant_set', 'sc_world_clear', 'sc_world_floor', 'sc_world_box', 'sc_world_trigger', 'sc_pose'];
+// v0.10.0: ramps (appended; the ABI version stays 1).
+const PLAN_RAMP = ['sc_world_ramp'];
 const names = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
-for (const n of [...PLAN_NOW, ...PLAN_M4]) assert.ok(names.has(n), `plan export ${n} present`);
+for (const n of [...PLAN_NOW, ...PLAN_M4, ...PLAN_RAMP]) assert.ok(names.has(n), `plan export ${n} present`);
 
 // Plant block v1: every airframe name against its PB_ index in plant.h.
 const header = await readFile(new URL('src/plant/plant.h', root), 'utf8');

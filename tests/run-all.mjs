@@ -8,8 +8,8 @@
 // committed dist/sim-core.wasm.sha256, so run the full list on a committed tree.
 // config-count, diff-passthrough, blackbox-webfpv and gate-plant read WebFPV's
 // module and diffs from a WebFPV clone (tests/lib/webfpv.mjs: its path from
-// WEBFPV_DIR, or webfpvDir in the gitignored local-settings.json). node-vs-chrome
-// and the fly harness test need Chrome. gate-plant fails on an X3 band miss the owner has not signed
+// WEBFPV_DIR, or webfpvDir in the gitignored local-settings.json). node-vs-chrome,
+// ramp-node-vs-chrome and the fly harness test need Chrome. gate-plant fails on an X3 band miss the owner has not signed
 // off or put under investigation in tests/x3-signoff.json, and gate-fractal75
 // on a row miss alike ("Fractal75 <row>"); plant-world fails on an open check
 // unless it is under investigation there.
@@ -37,6 +37,14 @@ const TESTS = [
   ['D4 reset vs fresh load', 'tests/node/reset-vs-fresh.test.mjs'],
   ['X1 black box vs WebFPV (F1 F2 F4)', 'tests/node/blackbox-webfpv.test.mjs'],
   ['M4 plant and world API: contact, triggers, pose, pack, argument checks', 'tests/node/plant-world.test.mjs'],
+  ['v0.10.0 ramps: the world takes and checks them, WORLD_KEYS, unknown keys refused; solid (R1)', 'tests/node/world-ramp.test.mjs'],
+  ['v0.10.0 ramps (R1, owner 2026-12-01, slide disarms): a flat ramp is a box; holds below atan(mu), starts above it as the slide model; placed dead every 0.1 m down the open slide (bends included) it accelerates, never stalls, exits within 15 % of the model; shallow powered entries 2-4 m/s do not bounce, the law bounces a steep one; contact flag 4 and the ramp id', 'tests/node/ramp-slide.test.mjs'],
+  ['v0.10.0 ramps (R2): seams; up the slide onto the deck at 70 % of the model or more; oblique tube wall hits at the joints never reverse and lose no more than the wall friction (and the bend) can take; down the tube centred and grazing a wall, within 15 % of the model', 'tests/node/ramp-seams.test.mjs'],
+  ["v0.10.0 ramps (R3): the ducts' sides; rising into the tube's roof level, pitched and rolled, no rim point more than 0.5 mm into it; grazing a tube wall, none more than 0.5 mm into it; leaned into a wall at a ramp table (a T-join, flat and sloped), none above the table more than 0.5 mm past the face (R3c); driven into a ramp's vertical corner, none more than 0.5 mm in, every pose its box twin reaches (R3d); under a ramp's high end at 20 and 30 degrees, none more than 0.5 mm in (R3d's slopes, R4b); driven level into a ramp's side where its top slopes along it (15 to 34 degrees), none more than 1 mm past the side, mid-side and 50 mm from either end (R4b's sloped side edges)", 'tests/node/ramp-sides.test.mjs'],
+  ["v0.10.0 ramps (R4): the hull; up the slide onto the deck no jolt (omega's change in a tick 1 rad/s at most to the crest); off the bottom of each slide the end's edge 0.5 mm inside the hull at most, upright; at rest across a ramp beam between the rims as on its box twin; a ramp's corner into the hull from the side at 2 m/s held off", 'tests/node/ramp-hull.test.mjs'],
+  ["v0.10.0 ramps (R5, owner 2026-12-03, a slide disarm's touchdown): the speculative rows on a ramp's top, along its normal; a flat ramp lands as its box twin, pose for pose; touchdowns sliding down the open slide at 2-3 m/s no more than 8 rad/s above a level box top's in a tick, no more rocking; grazing down it at 3 m/s with the high rims just above, nothing kicked", 'tests/node/ramp-spec.test.mjs'],
+  ["v0.10.0 ramps (R6, owner 2026-12-03, the slide disarm flown as a test): both slides, both quads on their owner's diffs, forward and backward; touch, disarm on the switch's fourth frame, at least 1 s dead (DShot 0) and still sliding, re-arm moving and tilted before the end, off the slide under power within 0.3 s, then 1 s with no contact, still armed, climbing; D1 on the ramp world (each slide twice, the same trace)", 'tests/node/ramp-trick.test.mjs'],
+  ["v0.10.0 ramps (R6, the plan's powered climb up the bore): both quads in angle mode from the tube's mouth to the 4.6 m deck, by the middle, riding the floor, touching the roof and pressed into the east wall; over the deck in 40 s, no crash; no rim point more than 1 mm into the roof or walls, nor into the floor past the footprint's own allowance (as on the level floor); D1 on the ramp world (the roof's climb twice, the same trace)", 'tests/node/ramp-climb.test.mjs'],
   ['M4 world: quad wedged in a slot comes to rest (round 3 high)', 'tests/node/world-slot-wedge.test.mjs', [],
     { skip: 'known failing, issue #5 https://github.com/ryanroths/quadmath-sim-core/issues/5' }],
   ['M4 bench hover and turtle flips from a blackbox log (tools/hover-from-log.mjs, synthetic frames)', 'tests/node/hover-from-log.test.mjs'],
@@ -44,6 +52,7 @@ const TESTS = [
   ['Fractal75 airframe: sources and flags, HV curve, values from its log, punch-inflow (synthetic frames; the owner\'s logs with QUADMATH_DIR)', 'tests/node/fractal75.test.mjs'],
   ['Fractal75 plant against its own log (owner, 2026-11-03): props out, hover stick, P6 thrust law, P7 current, P8, punches flown by the log\'s duty', 'tests/gate-fractal75.mjs'],
   ['D2 Node vs headless Chrome, console clean', 'tests/browser/node-vs-chrome.test.mjs'],
+  ['D2 on the ramp world (R6): the slide disarm, both slides, both quads, forward and backward, the same trace in Node and headless Chrome, console clean', 'tests/browser/ramp-node-vs-chrome.test.mjs'],
   ['P2 fly harness: radio map, calibration port, input clock, Air65 arms on AUX1', 'tests/node/fly-radio.test.mjs'],
   ['P2 turtle: crash flip on AUX3 (owner diff), inverted to upright within 500 ms of full roll, rests upright', 'tests/node/crash-flip.test.mjs'],
   ['P2 turtle, the Fractal75 (owner, 2026-11-30): crash flip on AUX3 (owner diff) with its pack as contact points, upright within 500 ms of each full stick, rests upright on the pack', 'tests/node/turtle-fractal75.test.mjs'],

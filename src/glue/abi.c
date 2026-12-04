@@ -353,6 +353,15 @@ EMSCRIPTEN_KEEPALIVE int sc_world_trigger(const int32_t *boxUm, int id)
     return boxUm ? sc_world_add_trigger(boxUm, id) : SC_ERR_BAD_ARG;
 }
 
+// A ramp (v0.10.0), module-frame micrometres: x0 y0 x1 y1, the top at the
+// footprint's min and max end along axis (0 x, 1 y), the vertical thickness,
+// then its friction in millionths (-1: the airframe's floorFriction).
+// Appended: the ABI version stays 1.
+EMSCRIPTEN_KEEPALIVE int sc_world_ramp(const int32_t *rampUm, int axis, int kind, int id)
+{
+    return rampUm ? sc_world_add_ramp(rampUm, axis, kind, id) : SC_ERR_BAD_ARG;
+}
+
 // Ground clearance (m) at a module-frame point in micrometres.
 EMSCRIPTEN_KEEPALIVE double sc_world_clearance(const int32_t *posUm)
 {

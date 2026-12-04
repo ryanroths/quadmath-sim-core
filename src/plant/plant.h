@@ -223,18 +223,37 @@ double sc_world_floor_z(void);
 void sc_world_set_floor(int32_t zUm);
 int sc_world_add_box(const int32_t um[6], int kind, int id);
 int sc_world_add_trigger(const int32_t um[6], int id);
+// A ramp (v0.10.0), module-frame micrometres: x0 y0 x1 y1 (footprint), the
+// top at the footprint's min and max end along axis (0 x, 1 y), the vertical
+// thickness, and its friction in millionths (-1: the airframe's
+// floorFriction). Returns the ramp's number, SC_ERR_BAD_ARG or SC_ERR_FULL.
+#define SC_WORLD_RAMP_CAP 1024
+int sc_world_add_ramp(const int32_t um[8], int axis, int kind, int id);
+// After sc_world_point: the friction of the ramp top that point stood on (its
+// own), or below 0 (not on a ramp's top, or the ramp takes the airframe's
+// floorFriction). A point on a ramp also returns flag 4 with flag 2.
+double sc_world_point_friction(void);
+// After sc_world_point: true when a ramp answered the point, with that face's
+// outward normal (module frame) in n: the contact normal (a ramp top's push is
+// straight up, not along it).
+bool sc_world_point_normal(double n[3]);
+// The sloped ramps sc_world_near found: each distinct top normal (module
+// frame), the way into its sloped bottom from below; up to max.
+int sc_world_near_slopes(double n[][3], int max);
 // Ground clearance at a module-frame point (m), as quadmath's hook computes it.
 double sc_world_clearance_at(const double pos[3]);
 // After a pose: contact and trigger edge state for the new position.
 void sc_world_pose_sync(const double pos[3]);
 // After the floor moved: floor and trigger edge state only.
 void sc_world_edge_sync(const double pos[3]);
-// Contact after integration; returns flags (1 floor, 2 box) and queues events.
+// Contact after integration; returns flags (1 floor, 2 box, and 4 with 2 a ramp)
+// and queues events.
 uint32_t sc_world_contact(double pos[3], double vel[3], double omega[3], double dt, double bounceScale,
                           double crashScale, double spinScale);
 // One footprint point (module frame, m and m/s; startPos where the point was
 // at the start of the tick): floor and boxes, no floor pad, no spin kick.
-// Corrects pos and vel in place; returns flags (1 floor, 2 box).
+// Corrects pos and vel in place; returns flags (1 floor, 2 box, and 4 with 2 a
+// ramp).
 // faceMask: SC_WORLD_ALL_FACES (a footprint point: every face and the
 // floor), or a duct's side point's face kinds (sc_world_face_bit of their
 // outward normals, box vertical faces), met among the boxes sc_world_near
@@ -249,6 +268,10 @@ uint32_t sc_world_contact(double pos[3], double vel[3], double omega[3], double 
 // With a side point's one face: an edge point, chosen to clear a box's corner
 // through that face; the edge's other face is not weighed against it.
 #define SC_WORLD_EDGE_FLAG 64
+// With it, a point of a ramp's sloped side edge or of a sloped ramp's
+// vertical corner (R4b): the sloped top and bottom are not weighed against
+// its face either (unless it is one of them).
+#define SC_WORLD_SLOPE_FLAG 128
 uint32_t sc_world_point(double pos[3], double vel[3], const double startPos[3], double dt, double bounceScale,
                         double crashScale, double spinScale, int faceMask, double wallRest, bool *floorHit,
                         bool *scrub, bool *wall);
@@ -261,17 +284,48 @@ void sc_world_set_side_reach(double metres);
 // for the ducts' side points this tick; returns how many.
 int sc_world_near(const double lo[3], const double hi[3]);
 // Those boxes' vertical edges (module frame: x, y, bottom z, top z, the two
-// faces' outward normals along x and y, +-1, and the box's size across each
-// of those faces) that reach between zlo and
+// faces' outward normals along x and y, +-1, the box's size across each of
+// those faces, and the top's and bottom's slope along x and along y, 0 for a
+// box) that reach between zlo and
 // zhi within reach (m) of centre across the floor, each with the face mask of
 // those faces; up to max, returns how many.
 // The tops (+1) and bottoms (-1) of those boxes between zlo and zhi
 // (module-frame heights, m), each height and kind once, in order; up to max.
 int sc_world_near_levels(double zlo, double zhi, double levels[], int kinds[], int max);
+// The tops (+1) and bottoms (-1) of the ramps sc_world_near found (R3c), as
+// planes: the top's unit normal (module frame) and the plane's measure along
+// it; those whose height within reach (m) of centre across the floor is
+// between zlo and zhi, each plane and kind once; up to max, returns how many.
+int sc_world_near_ramp_levels(const double centre[3], double reach, double zlo, double zhi, double planes[][4],
+                              int kinds[], int max);
 #define SC_WORLD_EDGE_CAP 256
-int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][8], int masks[],
+int sc_world_near_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10], int masks[],
                         int max);
-// Whether edge e of the last sc_world_near_edges is the solid's corner at a
+// The vertical corners of the ramps sc_world_near found (R3d), as
+// sc_world_near_edges gives the boxes' (bottom and top z at the corner, the
+// slopes those planes rise at along x and y); up to max, returns how many.
+// They are numbered after the last sc_world_near_edges' in sc_world_edge_open.
+#define SC_WORLD_RAMP_EDGE_CAP 64
+int sc_world_near_ramp_edges(const double centre[3], double reach, double zlo, double zhi, double edges[][10],
+                             int masks[], int max);
+// The sloped side edges of the ramps sc_world_near found (R4b): each side
+// along a slope (module frame: its outward normal [0..2] and measure along it
+// [3], the top's unit normal [4..6], the top's [7] and bottom's [8] measures
+// along it, the slope's unit direction [9..11] and the side's span along it
+// [12, 13], the ramp's width across the side [14]) within reach (m) of
+// centre across the floor and between zlo and zhi; up to max, returns how
+// many.
+#define SC_WORLD_RAMP_SIDE_CAP 64
+int sc_world_near_ramp_sides(const double centre[3], double reach, double zlo, double zhi, double sides[][15], int max);
+// Whether side s of the last sc_world_near_ramp_sides is the ramp's surface at
+// a module-frame point by it through its side (0), top (1) or bottom (2).
+bool sc_world_ramp_side_open(int s, int through, const double at[3]);
+// The ramp (an index) of corner k of the last sc_world_near_ramp_edges, and of
+// side s of the last sc_world_near_ramp_sides.
+int sc_world_ramp_edge_ramp(int k);
+int sc_world_ramp_side_ramp(int s);
+// Whether edge e of the last sc_world_near_edges (then the last
+// sc_world_near_ramp_edges, numbered after them) is the solid's corner at a
 // module-frame point by it (neither face a seam there).
 bool sc_world_edge_open(int e, const double at[3]);
 // Whether a module-frame point is strictly inside a box.
@@ -284,10 +338,12 @@ bool sc_world_point_in(const double pos[3]);
 bool sc_world_in_solid(const double pos[3]);
 // After the footprint points: floor touch and leave events, and triggers at the CG.
 void sc_world_after_points(const double com[3], bool floorHit);
-// The gap (m) from a module-frame point straight down to the floor or the
-// highest box top under it among the boxes sc_world_near found this tick, or
-// INFINITY when neither is within reach (m).
-double sc_world_gap_below(const double pos[3], double reach);
+// The gap (m) from a module-frame point straight down to the floor, or the
+// highest box top or ramp top under it among the boxes and ramps
+// sc_world_near found this tick, or INFINITY when none is within reach (m).
+// *overRamp says that top is a ramp's (R5); n is then its unit normal
+// (module frame), and the gap along n is the returned gap times n[2].
+double sc_world_gap_below(const double pos[3], double reach, double n[3], bool *overRamp);
 // The speed out (m/s) the floor or a box top gives a footprint point arriving
 // at impactMs (m/s): its bounce, or 0 for a soft landing; *crashed says that
 // speed is a crash.
@@ -304,7 +360,7 @@ void sc_world_set_contact_law(double loss, double cap, double wallLoss, double w
 // pose or a floor move).
 void sc_world_set_rest_height(double metres);
 // The footprint's hull clearance (physical model): the CG's height above the
-// floor or the box top underneath, less hullBelow.
+// floor or the box or ramp top underneath, less hullBelow.
 double sc_world_hull_clearance(const double pos[3], double hullBelow);
 // The footprint's hull (physical model): the convex hull of the four duct
 // rims, in order round the base, and the canopy at the apex.
@@ -316,7 +372,8 @@ double sc_world_hull_clearance(const double pos[3], double hullBelow);
 // than at the start of the tick (m), the push back by what it went deeper
 // this tick (along a box face axis, or none; it need not clear an overlap
 // carried in from earlier ticks), and the box and that face (world.c axes)
-// it is keyed by.
+// it is keyed by. A ramp's contact has box -1 - its index (never an index
+// into the boxes): only world.c reads it.
 #define SC_HULL_HOLD 4
 typedef struct {
     double point[SC_HULL_HOLD][3], normal[3], depth, gain, push[3];
@@ -330,11 +387,15 @@ typedef struct {
 // one has too, or failing that the shallowest.
 int sc_world_hull(const double end[SC_HULL_POINTS][3], const double start[SC_HULL_POINTS][3],
                   sc_hull_contact_t *out, int max);
+// A hull contact's surface friction: a ramp's own on its top, or below 0 the
+// airframe's floorFriction (every box).
+double sc_world_hull_friction(const sc_hull_contact_t *c);
 // A hull contact's world response for the hull point there moving at vel
 // (module frame, corrected in place), as a box face hit: bounce, crash and
 // friction along the contact's normal, or a box top's soft landing (scrub),
-// along the vertical, as on the floor; a contact with no push only stops the
-// point moving into the box. normal: the one it used. Queues its CONTACT
-// event.
+// along the vertical, as on the floor (a ramp top's along its normal); a
+// contact with no push only stops the point moving into the box. normal: the
+// one it used. Queues its CONTACT event. Returns flags: 2, and 4 with it for
+// a ramp.
 uint32_t sc_world_hull_hit(const sc_hull_contact_t *c, double vel[3], double bounceScale, double crashScale,
                            double spinScale, bool *scrub, double normal[3]);
