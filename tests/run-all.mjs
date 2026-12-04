@@ -8,8 +8,8 @@
 // committed dist/sim-core.wasm.sha256, so run the full list on a committed tree.
 // config-count, diff-passthrough, blackbox-webfpv and gate-plant read WebFPV's
 // module and diffs from a WebFPV clone (tests/lib/webfpv.mjs: its path from
-// WEBFPV_DIR, or webfpvDir in the gitignored local-settings.json). node-vs-chrome
-// and the fly harness test need Chrome. gate-plant fails on an X3 band miss the owner has not signed
+// WEBFPV_DIR, or webfpvDir in the gitignored local-settings.json). node-vs-chrome,
+// ramp-node-vs-chrome and the fly harness test need Chrome. gate-plant fails on an X3 band miss the owner has not signed
 // off or put under investigation in tests/x3-signoff.json, and gate-fractal75
 // on a row miss alike ("Fractal75 <row>"); plant-world fails on an open check
 // unless it is under investigation there.
@@ -52,6 +52,7 @@ const TESTS = [
   ['Fractal75 airframe: sources and flags, HV curve, values from its log, punch-inflow (synthetic frames; the owner\'s logs with QUADMATH_DIR)', 'tests/node/fractal75.test.mjs'],
   ['Fractal75 plant against its own log (owner, 2026-11-03): props out, hover stick, P6 thrust law, P7 current, P8, punches flown by the log\'s duty', 'tests/gate-fractal75.mjs'],
   ['D2 Node vs headless Chrome, console clean', 'tests/browser/node-vs-chrome.test.mjs'],
+  ['D2 on the ramp world (R6): the slide disarm, both slides, both quads, forward and backward, the same trace in Node and headless Chrome, console clean', 'tests/browser/ramp-node-vs-chrome.test.mjs'],
   ['P2 fly harness: radio map, calibration port, input clock, Air65 arms on AUX1', 'tests/node/fly-radio.test.mjs'],
   ['P2 turtle: crash flip on AUX3 (owner diff), inverted to upright within 500 ms of full roll, rests upright', 'tests/node/crash-flip.test.mjs'],
   ['P2 turtle, the Fractal75 (owner, 2026-11-30): crash flip on AUX3 (owner diff) with its pack as contact points, upright within 500 ms of each full stick, rests upright on the pack', 'tests/node/turtle-fractal75.test.mjs'],

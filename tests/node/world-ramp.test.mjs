@@ -12,6 +12,8 @@
 //     60 degrees, a friction outside 0..2, a footprint that is not 2 numbers;
 //     world.c refuses the same on the integers (the 60 degree edge exactly
 //     where JS puts it) and a ramp past SC_WORLD_RAMP_CAP;
+//   - JS refuses a world where a ramp's id is a box's or another ramp's
+//     (given or default); the Playground fixture has each id once;
 //   - R1: ramps are solid: dropped onto the open slide's entry the quad lands
 //     on it and slides; with no ramps it falls through (the contact itself:
 //     tests/node/ramp-slide.test.mjs).
@@ -77,6 +79,34 @@ const refused = [
     assert.throws(() => core.configure({ diff, plant: air, world: { floorZ: 0, ramps: [r] } }), why, JSON.stringify(r));
   }
   console.log(`world-ramp: JS refuses ${refused.length} bad ramps; 60 degrees less 0.1 mm is taken`);
+}
+
+// ---- ids (owner, 2026-12-04): a CONTACT event names what it hit by id
+// alone, so a ramp whose id is a box's or another ramp's refuses the world.
+{
+  const core = await SimCore.load(wasm, { trace: false });
+  const box = (id) => ({ min: [5, 5, 0], max: [6, 6, 1], ...(id === undefined ? {} : { id }) });
+  const all = [...boxes.map((b) => b.id), ...ramps.map((r) => r.id)];
+  assert.equal(new Set(all).size, all.length, 'the Playground fixture: no id twice among its boxes and ramps');
+  // Taken: the defaults (boxes their index, ramps past the boxes'); box ids
+  // twice among themselves, as v0.9.0 took them; a trigger's id (its own event).
+  for (const world of [
+    { boxes: [box(), box()], ramps: [good, good] },
+    { boxes: [box(4), box(4)], ramps: [{ ...good, id: 9 }] },
+    { triggers: [{ min: [5, 5, 0], max: [6, 6, 1], id: 9 }], ramps: [{ ...good, id: 9 }] },
+  ]) core.configure({ diff, plant: air, world: { floorZ: 0, ...world } });
+  const clash = [
+    [{ boxes: [box(7)], ramps: [{ ...good, id: 7 }] }, /world ramp 0: id 7 is also world box 0's/, 'a given id, a given box id'],
+    [{ boxes: [box(), box()], ramps: [{ ...good, id: 1 }] }, /world ramp 0: id 1 is also world box 1's/, 'a given id, a box\'s default'],
+    [{ boxes: [box(), box(2)], ramps: [good] }, /world ramp 0: id 2 is also world box 1's/, 'the default (past the boxes\'), a given box id'],
+    [{ ramps: [{ ...good, id: 3 }, { ...good, id: 3 }] }, /world ramp 1: id 3 is also world ramp 0's/, 'two ramps, one id'],
+    [{ ramps: [good, { ...good, id: 0 }] }, /world ramp 1: id 0 is also world ramp 0's/, 'a given id, another ramp\'s default'],
+    [{ boxes, ramps: ramps.map((r, i) => (i === 5 ? { ...r, id: boxes[17].id } : r)) }, /world ramp 5: id \d+ is also world box 17's/, 'the Playground, one ramp on a box\'s id'],
+  ];
+  for (const [world, why, what] of clash) {
+    assert.throws(() => core.configure({ diff, plant: air, world: { floorZ: 0, ...world } }), why, what);
+  }
+  console.log(`world-ramp: ids: the Playground's ${all.length} each once; ${clash.length} worlds with a ramp on a box's or a ramp's id refused`);
 }
 
 // ---- refusals, world.c (the integers JS would send)

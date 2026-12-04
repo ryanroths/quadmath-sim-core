@@ -271,7 +271,10 @@ export class SimCore {
   // its footprint, the module axis its slope runs along (0 x, 1 y), the top's
   // height at the footprint's min and max end along that axis, its vertical
   // thickness, and the friction on its top (omitted: the airframe's
-  // floorFriction); at most 60 degrees steep. id defaults past the boxes'.
+  // floorFriction); at most 60 degrees steep. id defaults past the boxes';
+  // a ramp whose id is a box's or another ramp's is refused. Keep a ramp's
+  // underside above floorZ: one on the floor is not solid to a point resting
+  // on the floor (a known limit; nothing refuses it).
   // battery: { soc, vbatFiltered } to start from instead of a full pack.
   configure(opts) {
     const { diff = '', plant, world, battery } = typeof opts === 'string' ? { diff: opts } : (opts || {});
@@ -326,7 +329,20 @@ export class SimCore {
       };
     };
     if (!Array.isArray(ramps)) throw new Error('world ramps must be an array');
-    return { floorUm: um(floorZ), boxes: boxes.map(box), triggers: triggers.map(box), ramps: ramps.map(ramp) };
+    const q = { floorUm: um(floorZ), boxes: boxes.map(box), triggers: triggers.map(box), ramps: ramps.map(ramp) };
+    // A CONTACT event names what it hit by id alone, so a ramp's id (given,
+    // or by default past the boxes') must be no box's and no other ramp's:
+    // the world is refused, not loaded with a contact that names two things.
+    // Box ids among themselves stay as v0.9.0 took them (a world without
+    // ramps skips this).
+    if (q.ramps.length) {
+      const owner = new Map(q.boxes.map((b, i) => [b.id, `world box ${i}`]));
+      q.ramps.forEach((r, i) => {
+        if (owner.has(r.id)) throw new Error(`world ramp ${i}: id ${r.id} is also ${owner.get(r.id)}'s; a ramp's id must be no box's and no other ramp's`);
+        owner.set(r.id, `world ramp ${i}`);
+      });
+    }
+    return q;
   }
 
   // World, then plant (it rests the quad on that floor), on a fresh instance.
