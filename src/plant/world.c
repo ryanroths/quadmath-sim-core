@@ -3312,7 +3312,9 @@ static __attribute__((noinline)) uint32_t rampHullHit(const sc_hull_contact_t *c
     }
     rampTouch(r, f, into, crashed, true);
     world2mod(cv, vel);
-    return 2;
+    // A ramp: 4 with 2, as every other ramp touch (R6 review: the hull's
+    // returned 2 alone, so a ramp held only by the hull read as a box).
+    return 2 | 4;
 }
 
 double sc_world_hull_friction(const sc_hull_contact_t *c)

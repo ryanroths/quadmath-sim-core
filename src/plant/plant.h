@@ -360,7 +360,7 @@ void sc_world_set_contact_law(double loss, double cap, double wallLoss, double w
 // pose or a floor move).
 void sc_world_set_rest_height(double metres);
 // The footprint's hull clearance (physical model): the CG's height above the
-// floor or the box top underneath, less hullBelow.
+// floor or the box or ramp top underneath, less hullBelow.
 double sc_world_hull_clearance(const double pos[3], double hullBelow);
 // The footprint's hull (physical model): the convex hull of the four duct
 // rims, in order round the base, and the canopy at the apex.
@@ -372,7 +372,8 @@ double sc_world_hull_clearance(const double pos[3], double hullBelow);
 // than at the start of the tick (m), the push back by what it went deeper
 // this tick (along a box face axis, or none; it need not clear an overlap
 // carried in from earlier ticks), and the box and that face (world.c axes)
-// it is keyed by.
+// it is keyed by. A ramp's contact has box -1 - its index (never an index
+// into the boxes): only world.c reads it.
 #define SC_HULL_HOLD 4
 typedef struct {
     double point[SC_HULL_HOLD][3], normal[3], depth, gain, push[3];
@@ -392,8 +393,9 @@ double sc_world_hull_friction(const sc_hull_contact_t *c);
 // A hull contact's world response for the hull point there moving at vel
 // (module frame, corrected in place), as a box face hit: bounce, crash and
 // friction along the contact's normal, or a box top's soft landing (scrub),
-// along the vertical, as on the floor; a contact with no push only stops the
-// point moving into the box. normal: the one it used. Queues its CONTACT
-// event.
+// along the vertical, as on the floor (a ramp top's along its normal); a
+// contact with no push only stops the point moving into the box. normal: the
+// one it used. Queues its CONTACT event. Returns flags: 2, and 4 with it for
+// a ramp.
 uint32_t sc_world_hull_hit(const sc_hull_contact_t *c, double vel[3], double bounceScale, double crashScale,
                            double spinScale, bool *scrub, double normal[3]);

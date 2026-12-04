@@ -190,22 +190,29 @@ for (const q of quads.filter((x) => x.name === 'Air65')) {
     const c = await coreFor(q, world);
     const p = poseOn(beam, 0, 0, q.v('hullBelow') + 5e-4);
     c.teleport({ pos: p.pos, quat: p.quat });
-    let from = null, spin = 0;
+    let from = null, spin = 0, flags = 0, noRamp = 0;
     for (let k = 0; k < 7000; k++) {
       c.step(1);
       if (k === 2000) from = [...c.state.pos];
-      if (k >= 2000) spin = Math.max(spin, Math.hypot(...c.state.omega));
+      if (k >= 2000) {
+        spin = Math.max(spin, Math.hypot(...c.state.omega));
+        flags |= c.state.contactFlags;
+        if (c.state.contactFlags && !(c.state.contactFlags & 4)) noRamp++;
+      }
     }
     const creep = Math.hypot(...c.state.pos.map((x, a) => x - from[a]));
     // The CG's height over the beam's top, along the beam's normal.
     const over = (c.state.pos[2] - topAt(beam, c.state.pos[0])) * Math.cos(t);
-    runs.push({ deg, spin, creep, over });
+    runs.push({ deg, spin, creep, over, flags, noRamp });
   }
   const twin = runs[0];
   console.log(`  info ${q.name} its box twin, level: omega at most ${twin.spin.toExponential(2)} rad/s, moved ${(twin.creep * 1e3).toFixed(4)} mm, the CG ${(twin.over * 1e3).toFixed(2)} mm over the top`);
   for (const r of runs.slice(1)) {
     check(r.spin <= 0.1 && r.creep < 0.001 && Math.abs(r.over - twin.over) <= 0.001,
       `${q.name} ${r.deg} deg: omega at most ${r.spin.toExponential(2)} rad/s, moved ${(r.creep * 1e3).toFixed(4)} mm, the CG ${(r.over * 1e3).toFixed(2)} mm over the top (the box twin ${(twin.over * 1e3).toFixed(2)})`);
+    // Held by the hull alone (the beam between the rims): the contact flags
+    // say a ramp, 4 with 2, every tick (R6 review: the hull's said 2 alone).
+    check(r.flags === (2 | 4) && r.noRamp === 0, `${q.name} ${r.deg} deg: the contact flags ${r.flags} (2 and 4, a ramp), ${r.noRamp} ticks touching without 4`);
   }
 }
 
