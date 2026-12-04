@@ -9674,3 +9674,59 @@ quadmath main a1541a6 twice: one tree vendoring `contact/v010-bounce` (v0.9.0-6-
 - **Ryan's calls:** the floor criterion (the footprint's allowance plus 1 mm, above); the ground brake on ramp tops (as flown: on; like the friction it locks at launch, so confirm it before); runaway takeoff (on in his diffs; the trick shows it does not cut a tilted re-arm); FLOOR-RAMP and ID-COLLIDE (refuse or document).
 - **`contact/v010-bounce` checked again at 20:22: local and origin both 1b9e066, nothing newer.** If it moves before the tag: merge it, then replay (88/88), the ramp world (`tools/rampident.mjs` against aa60ac72) and run-all again.
 - Nothing is pushed: the release order is in the shared notes (`ramp-r6-report.md`).
+
+## 2026-12-04 | Phase 2 | Ramps, R6 part 2: Ryan's rulings, ramp ids, the browser steps (not released)
+
+### Ryan's rulings (2026-12-04)
+
+1. **b24dd04c is accepted as the shipping wasm.** Against the flown aa60ac72 it differs only in contactFlags 2 -> 6 on 7,766 ticks (HULL-FLAG4), and that meets the gate.
+2. **The browser steps: go.** One at a time. Ryan is told before step 1 starts (he unplugs his TX16S) and when Chrome is gone after step 2.
+   - The first rule was a 120 s quiet gate (no foreign test process, no headless Chrome). It never passed: 99 min of checks in three tries, the longest quiet stretch 40 s, with other sessions' tests running back to back.
+   - **Ryan's ruling, later the same day:** the quiet gate is dropped. One at a time applies to browser runs only; quiet is needed only for cost measurements. The browser steps wait only for no other headless Chrome. A result that differs under load is re-run alone before it counts as a failure.
+   - Node replays (the trace export below) do not wait for anyone.
+3. **The floor criterion, the ground brake on ramp tops and runaway-takeoff prevention all stay as flown:**
+   - the floor criterion is the footprint's own allowance plus 1 mm;
+   - the brake is on, and it locks at launch with the friction;
+   - runaway-takeoff prevention is on.
+4. **ID-COLLIDE: a strict load-time check that refuses the world.** Built, below. **FLOOR-RAMP:** the Playground has no ramp on the floor, so it is a known limit, logged in the contract. It is not a blocker.
+5. **Don't push yet.** sim-core PR 26 (`contact/v010-bounce`) merges first. Then `contact/ramp-r5` goes up as the second PR with main merged in, and the 88/88 replay is re-run on that merge.
+6. **Open on the shared base, owned by the physics session:** the Fractal75 sliding off box-top edges on its pack. If its fix changes sim-core, the ramps are replayed against it before the tag.
+
+### Ramp ids: the world is refused (991159e)
+
+- **The check.** `configure()` refuses a world where a ramp's id, given or default (past the boxes'), is a box's or another ramp's. A CONTACT event names what it hit by id alone. The error reads `world ramp i: id N is also world box j's`, and the core keeps its previous world (configure's rollback).
+- **What it still takes:**
+  - box ids repeated among themselves, as v0.9.0 took them;
+  - a trigger sharing a ramp's id (a trigger is its own event);
+  - a world without ramps, which skips the check.
+- **JS only** (`#quantiseWorld`): the wasm is unchanged (b24dd04c), and `sc_world_ramp` takes any id.
+- **No collision on the Playground:**
+  - the fixture (layout 64d917e730ed) has its 318 ids, 285 boxes and 33 ramps, each once;
+  - the page's `coreWorld` sends boxes without ids (their index) and ramps from `CORE_RAMP_ID0` = 1,000,000, so they cannot meet. This rests on reading `coreWorld`, not on a page boot.
+- **Every world a test or tool sends is still taken:**
+  - the 22 replay maps with bitident's far ramp (default id);
+  - the Playground with its ramps;
+  - the Playground plus rampident's far ramp (id 9999).
+
+  That is 24 worlds in all (scratch `idsweep.mjs`).
+- **world-ramp.test.mjs:**
+  - the fixture's ids, each once;
+  - 6 worlds with a clash refused: a given id on a given box id, a given id on a box's default, the default on a given box id, two ramps on one id, a given id on another ramp's default, and the Playground with one ramp on a box's id;
+  - 3 worlds without a clash taken.
+
+### FLOOR-RAMP: a known limit (ramp-contract.md)
+
+- **The limit.** A ramp whose underside meets the floor plane is not solid to a footprint point resting on the floor: `rampsAt` has no grounded-bottom skip, as boxes have.
+- **The rule.** Keep every ramp's lowest underside point, `min(topAtMin, topAtMax) - thick`, above floorZ. Nothing refuses a ramp that breaks it.
+- **The Playground has none.** Its lowest underside is 0.158 m (TUBE/tray, trayW, trayE), and no ramp is flat.
+- **Where it is written down:** `ramp-contract.md` has the limit and the rule, and configure()'s doc says it.
+- **A map that needs a ramp on the floor** needs the core changed first, with a floor-skid test against the ramp's box twin.
+
+### The slide disarm in Chrome (991159e)
+
+- **`tests/lib/ramp-trick.mjs`.** The flight moved out of `ramp-trick.test.mjs` with no Node imports. The test's output is unchanged line for line against R6's run-all, its D1 trace hashes included.
+- **`tests/browser/ramp-node-vs-chrome.test.mjs`** (with `ramp-harness.html` and `ramp-harness.mjs`; in run-all after D2):
+  - the 8 slide disarms (both slides, both quads, forward and backward) with the trace on, in Node and in headless Chrome;
+  - every trace hash must match, and the console must be clean.
+- **run-all now starts Chrome three times.**
+- **The other ramp tests on 991159e:** all six pass (ramp-slide, ramp-seams, ramp-sides, ramp-hull, ramp-spec, ramp-climb), each output identical to R6's run-all. run-all itself was not re-run on 991159e.
