@@ -9572,3 +9572,105 @@ The same quiet session, P1 (`hullRamps` alone) against R4c (P1 + `rampRespond`),
 - Five of the six cells are lower in every run, by 0.15 to 0.6 us. The Depot's box top, the budget's worst cell, is +0.33 in run C. So not confirmed: likely worth 0.2 to 0.3 us on the Depot and the House, not shown on the worst cell.
 - Ryan's rule (2026-12-03): not confirmed, undo it and replay. Undone in the next commit; restoring it is one line.
 - The same session's R4b against P1 (`hullRamps` alone): every Depot and House cell lower again (-0.25 / -0.33 / -0.31, -0.20 / -0.21 / -0.04).
+
+## 2026-12-03 | Phase 2 | Ramps, R6: the release gate for v0.10.0 with the ramps (not released)
+
+Layout 64d917e730ed. Ryan (2026-12-03): v0.10.0 ships now, without waiting on the clips, and the ramps ship with it; R6 is the gate for that combined release. Base: `contact/v010-bounce` at 1b9e066, its latest (origin has nothing newer), merged in 7c281b8 (it changed no file).
+
+### What changed
+
+- **A ramp held by the hull alone reports contact flag 4** (the review's one blocker, HULL-FLAG4). `rampHullHit` returned 2, so a ramp touched only through the footprint's hull read as a box (`contactFlags` 2, not 6); every other ramp path sets 4 with 2, as `plant.h` and the page contract say. It returns `2 | 4` now. No physics moves, and a box-only map cannot reach it. ramp-hull section 3 (the Air65 at rest across a ramp beam between its rims, the hull alone holding it) now asserts flags 6 every tick: the old wasm fails it (5000 ticks of 2), the new one passes with omega, creep and height the same to the digit. Against the flown build on the ramp world it changes the flag on 7,766 of 5.4 million ticks, in 409 of 2,624 flights (below), and nothing else. Commit 5e52327, **dist b24dd04c** (R5 as flown: aa60ac72; after the `rampRespond` undo: e8d3e264).
+- **`plant.h`:** a hull contact's `box` is `-1 - index` for a ramp; `sc_world_hull_hit` lands a ramp top along its normal and returns 2, with 4 for a ramp; `sc_world_hull_clearance` sees ramp tops.
+- **Tests, all in run-all:** `ramp-trick.test.mjs` (the slide disarm), `ramp-climb.test.mjs` (the powered climb up the bore), the flag check in `ramp-hull.test.mjs`, and D1 on the ramp world in both new tests.
+
+### The slide disarm, flown as a test (`tests/node/ramp-trick.test.mjs`)
+
+Ryan's trick (2026-12-03): disarm on the slide, slide, re-arm before the end, fly out; both slides, forward and backward. Both quads on their owner's diffs (ARM on AUX1, acro, `small_angle` 180), crash x4, the slides' friction 0.1 (as flown). Armed and hovering until air mode latches, a powered entry onto the top bed (1 mm over it, 1.5 m/s down it and 0.2 m/s into it, throttle cut), the ARM switch off 100 ms after the first touch, dead for at least 1 s, the switch on (throttle low) 1.4 m before the open slide's end or 1.5 m before the tube's (in the tray, past the roof), 55 % throttle 50 ms after it arms.
+
+| | Open slide, Air65 | Open slide, Fractal75 | Tube, Air65 | Tube, Fractal75 |
+|---|---|---|---|---|
+| First touch of the slide | 6 ms, air mode latched | 6 ms | 6 ms | 6 ms |
+| Disarmed after the switch | 17 ms | 17 ms | 17 ms | 17 ms |
+| Dead, DShot 0 throughout | 1795 ms | 1911 ms | 3075 ms | 3307 ms |
+| Slowest while dead | 2.59 m/s | 2.33 m/s | 2.47 m/s | 2.28 m/s |
+| Re-armed at | 2.59 m/s, 15 deg | 2.33 m/s, 15 deg | 2.54 m/s, 15 deg | 2.28 m/s, 15 deg |
+| Armed after the switch | 5 ms | 5 ms | 5 ms | 5 ms |
+| Off the slide after the throttle | 12 ms | 11 ms | 12 ms | 12 ms |
+| Next 1 s | no touch, armed, +1.97 m | no touch, armed, +4.28 m | no touch, armed, +1.98 m | no touch, armed, +4.29 m |
+
+- **Forward and backward** (the nose down or up the slide) print the same numbers for the Air65 and within 0.01 m/s for the Fractal75. The poses are a half turn apart and the traces differ: a quad X is symmetric under a half turn (diagonal motors spin the same way, no pack offset), so a dead slide and a straight climb out are too.
+- **17 ms to disarm is Betaflight's**: it disarms on the fourth frame in a row with the switch off (`rc_controls.c` 182-185), three 4 ms frames after the first.
+- **The disarm's own tick still reports the last throttle command** (DShot 125 on the Air65, 168 on the Fractal75); from the next tick it is 0. The test checks from there.
+- **Runaway takeoff prevention** (on in both diffs) did not cut the tilted re-arm in any run: both quads stayed armed through the climb out. That is one of the three calls Ryan has not answered; this says the default (leave it on) works for the trick as scripted.
+- **No crash at any point, in any run.**
+
+### The powered climb up the bore (`tests/node/ramp-climb.test.mjs`)
+
+The plan's D: from the tube's mouth (over the open tray) up to the 4.6 m deck, in angle mode (ANGLE on AUX2), a scripted pilot at the radio's frame (height, 1 m/s up the tube, the centre line, the heading). Four ways up, each for both quads: the bore's middle, and three that touch it on purpose (riding the floor, touching the roof again and again, pressed into the east wall).
+
+| Way | Air65: over the deck at, contact events | Fractal75 | Deepest rim point (roof, walls) | Floor past the footprint's allowance |
+|---|---|---|---|---|
+| The middle | 10.96 s, 0 | 11.54 s, 0 | 300 mm or more clear | clear |
+| Riding the floor | 15.69 s, 9 | 15.82 s, 8 | clear | Air65 0.00 mm (2.03 mm in, tilted 22.6 deg to floor4; its deepest 2.81 mm, floor1); Fractal75 -3.16 mm (0.34 mm in, floor1) |
+| Touching the roof | 24.83 s, 26 | 25.80 s, 25 | 0.00 mm into the roof | clear |
+| Pressed into the east wall | 11.01 s, 2 | 11.64 s, 2 | 0.00 mm into the walls | clear |
+
+- Every way reaches the deck, armed, with no crash; no rim point (32 round each rim) goes more than 1 mm into the roof or the walls.
+- **The floor's allowance, and a change to the plan's criterion for Ryan to approve.** The plan says no rim more than 1 mm into the floor. The footprint meets the floor, a box top and a ramp top with the rims on the arm diagonals (plant.c, `footprintBody`), so a rim tilted by a to the surface goes in by up to R (1 - cos 45 deg) sin a. Measured, the same on a ramp as on the floor: the Air65 level on the tube's 28 degree floor goes 2.49 mm in, and pitched 28 degrees on the level floor 2.49 mm (R (1 - cos 45) sin 28 = 2.49 mm); the Fractal75's pack holds its rims off (-1.14 mm). The test allows that plus 1 mm. The Air65 riding the floor came to the allowance itself and no further (0.00 mm past it, at floor4); its deepest, 2.81 mm into floor1 (30 degrees), is inside it. It is the footprint's known shape, not the ramps': a ramp top could take each bottom rim's deepest point along its normal (as R3 gave the roof's top rims), but that would make ramps unlike boxes and the floor.
+- **Pressed against an underside, a quad cannot pitch forward off it, on a box as on a ramp.** At the hover's throttle plus 3 %, the pitch stick at 1650 (angle mode) for 2 s: under a level box ceiling it went 0.01 m, under the tube's roof 0.04 m; at the hover's throttle alone, 0.92 and 0.85 m. Pitching forward lifts the rear top rim into the ceiling. The climb's pilot touches and drops 20 mm, as a pilot would. Not the ramps'; logged.
+- The pilot's own bugs, found and fixed on the way (none in the core): the Fractal75 hovers at 23 % (the Air65 at 40 %), out of reach of a fixed base and the height integral; the canopy (`hullAbove`) stands 13.5 mm over the Air65's top rims, so a rim-only radar kept it pressed to the roof; the slope's climb rate fed forward at the asked speed held a stalled quad on the roof.
+
+### D1 on the ramp world
+
+Each slide's disarm (both quads) and the roof's climb (both quads, 25 and 26 contact events on floor, roof and walls), run twice on fresh instances with the trace on (SHA-256 over the state block and Betaflight's readouts every tick): the same hash every time. In run-all with each test.
+
+### The review (adversarial, read-only, the whole diff 1b9e066..7c281b8)
+
+| Finding | Verdict | Done |
+|---|---|---|
+| HULL-FLAG4: a ramp held by the hull alone read as a box (flags 2) | **Blocker** (the contract's flag 4) | Fixed (5e52327), tested |
+| SHIP-EVIDENCE: the wasm that would ship had its replay only in a commit message; R6's test not in run-all | Not a blocker, a must before the tag | This section; both tests in run-all |
+| FLOOR-RAMP: a ramp whose bottom lies on the floor plane is not solid to a footprint point on the floor (no grounded-bottom skip, as boxes have) | Not a blocker: no Playground ramp reaches the floor (lowest bottom 0.158 m) | Open: refuse such ramps, or treat them as grounded (Ryan) |
+| ID-COLLIDE: a ramp's default id (`boxes.length + i`) can collide with explicit box ids | Not a blocker: the page sends ids | Open: the contract should say so, or JS should refuse duplicates |
+| NEAR-SLOPES-CAP: `NEAR_SLOPES` 2 drops a third slope silently | Not a blocker: the Playground has 2 at most | Open: document, or a budget for undersides |
+| DOCS-STALE: `plant.h` and the plan's design statements | Not a blocker | `plant.h` fixed (5e52327); the plan's §1 and §3 updated |
+| TEST-NOTES: loose gates (world-ramp's 0.6 m, ramp-spec's 0.5 rad/s for an exact twin), `RAMP_SIDE_POINTS` never counted | Not a blocker | Open |
+
+The review's hard condition: every edit a box-only map executes is guarded by `rampCount > 0`, an empty loop, or an arithmetic-identical refactor under `-fno-fast-math -ffp-contract=off`, listed edit by edit; no leaking state; the current page sends no world key the new refusal would reject. No crash, NaN, undefined behaviour or loss of determinism found.
+
+### Ryan's rulings and additions (2026-12-03, evening)
+
+- **Slide friction 0.1 is locked.** It cannot change after the Playground opens without a reset (a PHYS_VER bump). The page's `PLAYGROUND_SLIDE_FRICTION` is final.
+- **Before the tag:** a ramp-world replay of e8d3e264 against aa60ac72 (what he flew), tick-identical on both slides and both quads; the cost of e8d3e264; the 16/16 deferred-slots replay re-run on the final head. Since HULL-FLAG4 the wasm that ships is b24dd04c, so it is replayed against aa60ac72 as well.
+
+### Gates (the R6 head, dist b24dd04c, against `contact/v010-bounce` 1b9e066)
+
+- **Replay: 88 of 88 sessions identical every tick** (`tools/bitident.mjs`, 10,428 flights on 22 worlds, 9.2 min); controls as expected (a 1-ulp mass and a box moved 1 um differ; a ramp 1 km away is identical).
+- **run-all (`--quick`): 35 passed, 2 skipped as marked** (the builds, run below; the wall-hit targets). The two new tests and the flag check pass.
+- **B1/B2, the byte-exact build:** a fresh clone at b6dee74 in WSL, Betaflight 77d01ba from the local checkout, `tests/gate-arm-motor.mjs --build`: the vendor tree untouched, two clean builds (emcc 3.1.61) byte-identical and equal to the committed b24dd04c, the harness passes. The first B1 recorded for a v0.10 dist.
+- **Cost (`tools/tickcost.mjs`, 16 rounds, the 12 quadmath maps, CPU sampled every 5 s; a block counts only if no other session's test ran and total CPU stayed at median 12 % or less, max 25 % or less):**
+  - b24dd04c against v010: one clean block (median 8.2 %), every cell within 2 us, worst +0.54 us (Warehouse box top), Depot +0.48. Its first block was disturbed three times (another session's runs) and is not used.
+  - e8d3e264 against v010: two clean blocks (median 7.3 % and 7.8 %), worst +0.60 and +0.61 us (Depot open air). Its earlier attempt (14:28, three tries) was disturbed every time; these are its first clean numbers.
+  - The two builds differ in one return value no box-only map reaches; the numbers agree within the run-to-run spread (about 0.5 us).
+
+### The ramp world: what ships against what Ryan flew (`tools/rampident.mjs`, new)
+
+Two builds in lockstep on the Playground fixture (layout 64d917e730ed, its 285 boxes and 33 ramps, slide friction 0.1), each with its own js, airframes and diffs, both quads at crash x4, a fresh pair of instances per flight, the pilot reading the base: blockBytes and the event queue compared every tick. Flights per quad: the slide trick (both slides, forward and backward); dead on every bed (10), high and halfway, centre and 6 cm from each side moving toward it, forward and backward, from rest and at 2 m/s; from the deck over each slide's crest at 0.5, 1 and 2 m/s; near-flat touchdowns on every bed (level, 3 deg pitch, 3 deg roll; 1 and 3 m/s in; still and 2 m/s down it; motors off and armed); a seeded sweep of every ramp's top, underside and two long sides at 1, 3 and 6 m/s, motors off and armed. Controls first, on both slides: a 1-ulp mass and the slides' friction one quantum (0.000001) up must differ (they do, at ticks 1 and 21-22), a ramp 1 km away must not (it does not).
+
+- **aa60ac72 (flown) against e8d3e264: 2,624 of 2,624 flights identical every tick** (5,417,854 ticks, 20.8 min). Trick 8, dead 480, crest 72, touchdown 480, sweep 1,584; touched a ramp: 8, 480, 24, 480, 1,332 (the crest's 0.5 and 1 m/s starts stop on the deck's floor friction before the crest: only the 2 m/s ones cross it); 44 crashes in the sweep, the same in both.
+- **aa60ac72 (flown) against the head (b24dd04c), flag 4 allowed: 2,624 of 2,624 flights identical in every other byte and every event, every tick** (18.5 min). contactFlags reads 6 where the flown build read 2 on **7,766 of 5,417,854 ticks, in 409 flights**: dead 1,305 ticks in 146 flights, crest 576 in 12 (every 2 m/s crossing), touchdown 1,147 in 61, sweep 4,738 in 190, trick 0. That is HULL-FLAG4's fix and nothing else: a ramp held by the hull alone now says it is a ramp. No physics moved, but the page sees it (its slide test reads bit 4): on those ticks the flown build said "a box", the head says "a slide".
+
+### The deferred slots, on the head
+
+caf90de's proof re-run on the R6 head (the v0.10.0 report's ask: it was recorded at caf90de only): the v0.9.0 core (its js, wasm 56a0fcc2 and airframes, a release dir built from the tag) against the head with every v0.10.0 slot and the pack at v0.9.0's values (`DEFAULTS=1`; the slots at their off defaults, contactRestitution 0.08, no pack), blockBytes every tick, both quads, the 8 runs (drops level, tilted and on edge, a skid, an inverted slide, a flown wall hit, a flight with flips, an armed box-top landing): **16 of 16 identical every tick.** Controls: contactLossSpeed 0.38 alone, 12 of 16 differ; the head as it ships (the law on), 15 of 16 differ. So with the law off the head is v0.9.0 bit for bit; the deferred slots (wall law, inverted floor friction) are off and inert, and the ramps change nothing off the ramps.
+
+### quadmath's Node A/B
+
+quadmath main a1541a6 twice: one tree vendoring `contact/v010-bounce` (v0.9.0-6-g1b9e066, wasm 41475267), one the R6 head (v0.9.0-45-gb6dee74, wasm b24dd04c). Each runs the Bando and Depot loop builds (flown), the Coach rig (`--write`), the daily rig (`--write`) and the tricks-from-logs test. **Every stdout and every file they write is identical**, apart from run timings and the core's version string, which `sim-coach-lines.js` and `sim-retention.js` stamp (and `sim.html`'s `SIM_CORE_VERSION`): Bando 64 passes and Depot 58, 0 misses and 0 touches in both; tricks 3 of 3 pass in both. quadmath's main sends no ramps, so this shows the page is unchanged off the ramps.
+
+### Left before the tag
+
+- **Browser steps, at Ryan's OK** (the Playground session may be running browser suites): node-vs-chrome with a ramp world; quadmath's browser A/B. run-all's two standing headless-Chrome tests (D2 Node vs Chrome, the fly harness in Chrome) ran and passed, as at every stage.
+- **Ryan's calls:** the floor criterion (the footprint's allowance plus 1 mm, above); the ground brake on ramp tops; runaway takeoff (on in his diffs; the trick shows it does not cut a tilted re-arm); FLOOR-RAMP and ID-COLLIDE (refuse or document).
+- **If `contact/v010-bounce` moves before the tag:** merge it, then replay (88/88), the ramp world (`tools/rampident.mjs` against aa60ac72) and run-all again.
+- Nothing is pushed: the release order is in the shared notes (`ramp-r6-report.md`).
