@@ -9750,7 +9750,7 @@ Both run with only the gate on no other headless Chrome (Ryan's ruling, above). 
     - B: the release built at 991159e, b24dd04c, `v0.9.0-49-g991159e`;
     - C: v0.9.0, 56a0fcc2.
   - **Coverage:** all 12 maps with both quads. Every flight reported its tree's core version and the quad picked (AIR65 or FRACTAL75).
-  - **The first run failed on the harness's own control, A/A differing in 3 of 12.** The harness read the pad from where the quad stood after the page booted. That drifts, so a start height that came out above `placeQuadAt`'s 0.15 floor moved the whole flight. Every A/B pair that differed had a different start height too. Fixed by reading the map's own spawn pad (`_sim.flyCheck().pad`), then re-run in full.
+  - **The first run failed on the harness's own control, A/A differing in 3 of 12.** The harness read the pad from where the quad stood after the page booted. That drifts, so a start height that came out above `placeQuadAt`'s 0.15 floor moved the whole flight. In all 36 of the run's pairs (A/B and A/A), the hashes were identical exactly where the start pad, after that floor, matched. Fixed by reading the map's own spawn pad (`_sim.flyCheck().pad`), then re-run in full.
   - **The second run:**
     - A vs B: **24 of 24 identical on every sample of the full flight**;
     - A/A: 12 of 12 identical;
@@ -9776,7 +9776,7 @@ Ryan's ruling: the page's "nothing new in motion" rests on the replay's 7,766 ch
   - **Since the last source**, the window a 300 ms latch holds: 370 ticks have no source in the 300 ms before them, in 2 flights.
     - Touchdown, Fractal75 on TUBE/floor2: 150 ticks, never moving.
     - Sweep, Air65 on SLIDE/lipS4, top, 1 m/s, armed: 220 ticks.
-  - **Ryan's motion gate** (|v| >= 0.1 m/s or |omega| >= 1 rad/s): 48 ticks pass it, all in that sweep flight, 6.488-6.535 s. The quad is armed at hover and rocking on the lip, at 0.060-0.069 m/s and 1.002-1.219 rad/s, so it is moving by omega alone. At tick level, "nothing new in motion" fails by those 48 ms.
+  - **Ryan's motion gate** (|v| >= 0.1 m/s or |omega| >= 1 rad/s): 48 ticks pass it, all in that sweep flight, 6.488-6.535 s. The quad is armed at hover and rocking on the lip, at 0.060-0.069 m/s and 1.002-1.219 rad/s, so it is moving by omega alone. The gate's units are the page's own: `slideStill` in files-ramp1b-motion reads the core state's velocity and omega, module frame, m/s and rad/s. So at tick level "nothing new in motion" does not hold: those are 48 new latch-source ticks, and the page's latch then holds 300 ms past the last of them.
 
 ### R6 accepted (Ryan, 2026-12-04)
 
