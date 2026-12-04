@@ -9675,7 +9675,7 @@ quadmath main a1541a6 twice: one tree vendoring `contact/v010-bounce` (v0.9.0-6-
 - **`contact/v010-bounce` checked again at 20:22: local and origin both 1b9e066, nothing newer.** If it moves before the tag: merge it, then replay (88/88), the ramp world (`tools/rampident.mjs` against aa60ac72) and run-all again.
 - Nothing is pushed: the release order is in the shared notes (`ramp-r6-report.md`).
 
-## 2026-12-04 | Phase 2 | Ramps, R6 part 2: Ryan's rulings, ramp ids, the browser steps (not released)
+## 2026-12-04 | Phase 2 | Ramps, R6 part 2: Ryan's rulings, ramp ids, the browser steps, R6 accepted (not released)
 
 ### Ryan's rulings (2026-12-04)
 
@@ -9730,3 +9730,58 @@ quadmath main a1541a6 twice: one tree vendoring `contact/v010-bounce` (v0.9.0-6-
   - every trace hash must match, and the console must be clean.
 - **run-all now starts Chrome three times.**
 - **The other ramp tests on 991159e:** all six pass (ramp-slide, ramp-seams, ramp-sides, ramp-hull, ramp-spec, ramp-climb), each output identical to R6's run-all. run-all itself was not re-run on 991159e.
+
+### The browser steps (2026-12-04, 12:31-12:56; the TX16S unplugged)
+
+Both run with only the gate on no other headless Chrome (Ryan's ruling, above). Other sessions' Node tests were running throughout.
+
+- **Step 1, `ramp-node-vs-chrome.test.mjs` at 991159e: PASS.**
+  - The 8 slide disarms give the same trace hash in Node 24.21 and in headless Chrome 158, every tick. The tick counts are 2,986 to 4,498 per flight.
+  - The console self-check caught its injected error, and the harness logged 0 console messages.
+  - 26 s.
+- **Step 2, quadmath's browser A/B: PASS on the second run.**
+  - **Setup:**
+    - quadmath main's unmodified page in one headless Chrome (swiftshader), quality low;
+    - the bf core flown by the page's own test pilot (`_sim.setTestPilot`, called on each 4 ms sim sample inside the core's step), with the pilot-fixes scripted flight from the map's spawn pad after a fresh-pack reboot;
+    - an FNV-1a hash of `blockBytes()` (state + FC) at every sample, keyed by sim time;
+    - every request off 127.0.0.1 failed and counted.
+  - **Trees:**
+    - A: the v010-bounce core 41475267, `v0.9.0-6-g1b9e066`;
+    - B: the release built at 991159e, b24dd04c, `v0.9.0-49-g991159e`;
+    - C: v0.9.0, 56a0fcc2.
+  - **Coverage:** all 12 maps with both quads. Every flight reported its tree's core version and the quad picked (AIR65 or FRACTAL75).
+  - **The first run failed on the harness's own control, A/A differing in 3 of 12.** The harness read the pad from where the quad stood after the page booted. That drifts, so a start height that came out above `placeQuadAt`'s 0.15 floor moved the whole flight. Every A/B pair that differed had a different start height too. Fixed by reading the map's own spawn pad (`_sim.flyCheck().pad`), then re-run in full.
+  - **The second run:**
+    - A vs B: **24 of 24 identical on every sample of the full flight**;
+    - A/A: 12 of 12 identical;
+    - A vs C must differ, and all 4 do: the Air65 from 0.272 s (the floor law), the Fractal75 from sample 0 (its pack).
+  - **Every flight was full:** 64 page flights, each at least 1,301 samples (5.2 s), with no holes, no pilot error and no page exception.
+  - **Requests off 127.0.0.1:** static.cloudflareinsights.com x64 and cdn.jsdelivr.net x130 were failed; the page booted without them. 10.8 min.
+- **Chrome gone** after each step (no headless, debug-port, `sim-core-chrome-` or `qm-abb-` process left; the profiles removed).
+
+### The flag-change traces for the Playground (r6-flag-ticks.json, 2026-12-04)
+
+Ryan's ruling: the page's "nothing new in motion" rests on the replay's 7,766 changed ticks, not on the Playground's own 36 flights.
+
+- **The run.**
+  - It is `tools/rampident.mjs --flag4` (the flown aa60ac72 against the head b24dd04c) with a per-tick recorder (scratch `flagtrace.mjs`, not committed).
+  - It replays the same 2,624 flights with the same result: every flight identical apart from contactFlags 2 -> 6 on 7,766 ticks in 409 flights. 33.9 min, alongside other sessions' tests.
+- **The file:**
+  - It is in the shared notes and holds the 409 flights.
+  - It is windowed: whole flights came to 54.6 MB, so each flight keeps its changed ticks and 400 ms either side of each run (21.8 MB).
+  - **Per tick:** sim time, the R5 and R6 flags, armed, velocity, and omega.
+  - **Per event:** every event, with each contact tagged ramp (with its part), hull or box. The ids are the layout's own: ramps 79..117, not the page's 1e6 + i.
+- **The latch question.** An R5 latch source is an R5 tick with bit 4, or a CONTACT on a ramp id.
+  - **Either side:** no changed tick is more than 300 ms from every source (0 of 7,766; the farthest 262 ms).
+  - **Since the last source**, the window a 300 ms latch holds: 370 ticks have no source in the 300 ms before them, in 2 flights.
+    - Touchdown, Fractal75 on TUBE/floor2: 150 ticks, never moving.
+    - Sweep, Air65 on SLIDE/lipS4, top, 1 m/s, armed: 220 ticks.
+  - **Ryan's motion gate** (|v| >= 0.1 m/s or |omega| >= 1 rad/s): 48 ticks pass it, all in that sweep flight, 6.488-6.535 s. The quad is armed at hover and rocking on the lip, at 0.060-0.069 m/s and 1.002-1.219 rad/s, so it is moving by omega alone. At tick level, "nothing new in motion" fails by those 48 ms.
+
+### R6 accepted (Ryan, 2026-12-04)
+
+- **Stay local until sim-core PR 26 (`contact/v010-bounce`) merges.** Then:
+  1. merge main into `contact/ramp-r5`;
+  2. re-run the 88/88 replay on the merge;
+  3. push, and open PR 2.
+- **What can still move the base:** the physics session's report on the Fractal75 sliding off box-top edges on its pack contact. If that fix lands in sim-core, the ramps are replayed against it and the slide-trick test is re-run before PR 2.
