@@ -9640,13 +9640,13 @@ The review's hard condition: every edit a box-only map executes is guarded by `r
 
 ### Ryan's rulings and additions (2026-12-03, evening)
 
-- **Slide friction 0.1 is locked.** It cannot change after the Playground opens without a reset (a PHYS_VER bump). The page's `PLAYGROUND_SLIDE_FRICTION` is final.
+- **Slide friction 0.1 is locked.** It cannot change after the Playground opens without a reset (a PHYS_VER bump). The page's `PLAYGROUND_SLIDE_FRICTION` is final. Scope, as flown and as the page wires it (`files-ramp1b` sim-maps.js): the top of every one of the 33 Playground ramps (beds, lips, the tube's floors, roofs, walls and tray); a face met side-on takes the airframe's wall friction, as a box wall does.
 - **Before the tag:** a ramp-world replay of e8d3e264 against aa60ac72 (what he flew), tick-identical on both slides and both quads; the cost of e8d3e264; the 16/16 deferred-slots replay re-run on the final head. Since HULL-FLAG4 the wasm that ships is b24dd04c, so it is replayed against aa60ac72 as well.
 
 ### Gates (the R6 head, dist b24dd04c, against `contact/v010-bounce` 1b9e066)
 
 - **Replay: 88 of 88 sessions identical every tick** (`tools/bitident.mjs`, 10,428 flights on 22 worlds, 9.2 min); controls as expected (a 1-ulp mass and a box moved 1 um differ; a ramp 1 km away is identical).
-- **run-all (`--quick`): 35 passed, 2 skipped as marked** (the builds, run below; the wall-hit targets). The two new tests and the flag check pass.
+- **run-all (`--quick`): 35 passed, 2 skipped as marked** (the M4 slot wedge, known failing #5, and the wall-hit starting targets; the builds are skipped by `--quick` and run below as B1/B2). The two new tests and the flag check pass.
 - **B1/B2, the byte-exact build:** a fresh clone at b6dee74 in WSL, Betaflight 77d01ba from the local checkout, `tests/gate-arm-motor.mjs --build`: the vendor tree untouched, two clean builds (emcc 3.1.61) byte-identical and equal to the committed b24dd04c, the harness passes. The first B1 recorded for a v0.10 dist.
 - **Cost (`tools/tickcost.mjs`, 16 rounds, the 12 quadmath maps, CPU sampled every 5 s; a block counts only if no other session's test ran and total CPU stayed at median 12 % or less, max 25 % or less):**
   - b24dd04c against v010: one clean block (median 8.2 %), every cell within 2 us, worst +0.54 us (Warehouse box top), Depot +0.48. Its first block was disturbed three times (another session's runs) and is not used.
@@ -9658,7 +9658,7 @@ The review's hard condition: every edit a box-only map executes is guarded by `r
 Two builds in lockstep on the Playground fixture (layout 64d917e730ed, its 285 boxes and 33 ramps, slide friction 0.1), each with its own js, airframes and diffs, both quads at crash x4, a fresh pair of instances per flight, the pilot reading the base: blockBytes and the event queue compared every tick. Flights per quad: the slide trick (both slides, forward and backward); dead on every bed (10), high and halfway, centre and 6 cm from each side moving toward it, forward and backward, from rest and at 2 m/s; from the deck over each slide's crest at 0.5, 1 and 2 m/s; near-flat touchdowns on every bed (level, 3 deg pitch, 3 deg roll; 1 and 3 m/s in; still and 2 m/s down it; motors off and armed); a seeded sweep of every ramp's top, underside and two long sides at 1, 3 and 6 m/s, motors off and armed. Controls first, on both slides: a 1-ulp mass and the slides' friction one quantum (0.000001) up must differ (they do, at ticks 1 and 21-22), a ramp 1 km away must not (it does not).
 
 - **aa60ac72 (flown) against e8d3e264: 2,624 of 2,624 flights identical every tick** (5,417,854 ticks, 20.8 min). Trick 8, dead 480, crest 72, touchdown 480, sweep 1,584; touched a ramp: 8, 480, 24, 480, 1,332 (the crest's 0.5 and 1 m/s starts stop on the deck's floor friction before the crest: only the 2 m/s ones cross it); 44 crashes in the sweep, the same in both.
-- **aa60ac72 (flown) against the head (b24dd04c), flag 4 allowed: 2,624 of 2,624 flights identical in every other byte and every event, every tick** (18.5 min). contactFlags reads 6 where the flown build read 2 on **7,766 of 5,417,854 ticks, in 409 flights**: dead 1,305 ticks in 146 flights, crest 576 in 12 (every 2 m/s crossing), touchdown 1,147 in 61, sweep 4,738 in 190, trick 0. That is HULL-FLAG4's fix and nothing else: a ramp held by the hull alone now says it is a ramp. No physics moved, but the page sees it (its slide test reads bit 4): on those ticks the flown build said "a box", the head says "a slide".
+- **aa60ac72 (flown) against the head (b24dd04c), flag 4 allowed: 2,624 of 2,624 flights identical in every other byte and every event, every tick** (18.5 min). contactFlags reads 6 where the flown build read 2 on **7,766 of 5,417,854 ticks, in 409 flights**: dead 1,305 ticks in 146 flights, crest 576 in 12 (12 of the 24 crest crossings), touchdown 1,147 in 61, sweep 4,738 in 190, trick 0. That is HULL-FLAG4's fix and nothing else: a ramp held by the hull alone now says it is a ramp. No physics moved, but the page sees it (its slide test reads bit 4): on those ticks the flown build said "a box", the head says "a slide".
 
 ### The deferred slots, on the head
 
@@ -9671,6 +9671,6 @@ quadmath main a1541a6 twice: one tree vendoring `contact/v010-bounce` (v0.9.0-6-
 ### Left before the tag
 
 - **Browser steps, at Ryan's OK** (the Playground session may be running browser suites): node-vs-chrome with a ramp world; quadmath's browser A/B. run-all's two standing headless-Chrome tests (D2 Node vs Chrome, the fly harness in Chrome) ran and passed, as at every stage.
-- **Ryan's calls:** the floor criterion (the footprint's allowance plus 1 mm, above); the ground brake on ramp tops; runaway takeoff (on in his diffs; the trick shows it does not cut a tilted re-arm); FLOOR-RAMP and ID-COLLIDE (refuse or document).
-- **If `contact/v010-bounce` moves before the tag:** merge it, then replay (88/88), the ramp world (`tools/rampident.mjs` against aa60ac72) and run-all again.
+- **Ryan's calls:** the floor criterion (the footprint's allowance plus 1 mm, above); the ground brake on ramp tops (as flown: on; like the friction it locks at launch, so confirm it before); runaway takeoff (on in his diffs; the trick shows it does not cut a tilted re-arm); FLOOR-RAMP and ID-COLLIDE (refuse or document).
+- **`contact/v010-bounce` checked again at 20:22: local and origin both 1b9e066, nothing newer.** If it moves before the tag: merge it, then replay (88/88), the ramp world (`tools/rampident.mjs` against aa60ac72) and run-all again.
 - Nothing is pushed: the release order is in the shared notes (`ramp-r6-report.md`).
